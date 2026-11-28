@@ -4,6 +4,7 @@ export type PayrollConceptBreakdown = {
     bonus: number;
     delaysPenalty: number;
     absencesPenalty: number;
+    earlyLeavePenalty?: number;
     imss: number;
     isr: number;
     customPerceptions?: number;
@@ -17,6 +18,14 @@ export type PayrollRow = {
     initials?: string;
     name: string;
     area?: string;
+    frequency?: string;
+    periodDays?: number;
+    hasAttendances?: boolean;
+    workedHours?: number;
+    lateMinutes?: number;
+    earlyLeaves?: number;
+    earlyLeaveMinutes?: number;
+    justifiedAbsences?: number;
     accountNumber?: string;
     clabe?: string;
     bankName?: string;
@@ -50,6 +59,8 @@ export type PayrollPeriod = {
     code?: string;
     label: string;
     frequency?: string;
+    frequencyId?: string;
+    expectedDays?: number;
     type?: string;
     status: string;
     stage?: 'Borrador' | 'En Revisión' | 'Aprobado RH' | 'Cerrado';
@@ -83,7 +94,7 @@ export function recalculateEmployeeRow(
         adjustmentReason?: string;
     },
 ): PayrollRow {
-    const days = Math.max(0, Math.min(31, Number(overrides?.days ?? row.days)));
+    const days = Math.max(0, Math.min(365, Number(overrides?.days ?? row.days)));
     const delays = Math.max(0, Number(overrides?.delays ?? row.delays));
     const absences = Math.max(0, Number(overrides?.absences ?? row.absences));
     const extra = Math.max(0, Number(overrides?.extra ?? row.extra));
@@ -104,19 +115,20 @@ export function recalculateEmployeeRow(
 
     const delaysPenalty = delays * 50;
     const absencesPenalty = Math.round(absences * row.dailyRate);
-    const imss = Math.round(salary * 0.02725);
+    const earlyLeavePenalty = Number(row.concepts?.earlyLeavePenalty ?? 0);
+    const imss = Math.round(salary * 0.02725 * 100) / 100;
     const isrRate = perceptions > 10000 ? 0.088 : 0.055;
-    const isr = Math.round(Math.max(0, perceptions - imss) * isrRate);
+    const isr = Math.round(Math.max(0, perceptions - imss) * isrRate * 100) / 100;
 
     const calculatedDeductions =
-        delaysPenalty + absencesPenalty + imss + isr + customDeductions;
+        Math.round((delaysPenalty + absencesPenalty + earlyLeavePenalty + imss + isr + customDeductions) * 100) / 100;
 
     const deductions =
         overrides?.deductions !== undefined
-            ? Math.max(0, Math.round(overrides.deductions))
+            ? Math.max(0, Math.round(overrides.deductions * 100) / 100)
             : calculatedDeductions;
 
-    const net = Math.max(0, perceptions - deductions);
+    const net = Math.max(0, Math.round((perceptions - deductions) * 100) / 100);
     const hasIncidences = delays > 0 || absences > 0 || customDeductions > 0;
     const status: 'Correcto' | 'Revisar' =
         overrides?.status ?? (hasIncidences ? 'Revisar' : 'Correcto');
@@ -134,6 +146,7 @@ export function recalculateEmployeeRow(
             bonus,
             delaysPenalty,
             absencesPenalty,
+            earlyLeavePenalty,
             imss,
             isr,
             customPerceptions,
@@ -158,8 +171,13 @@ export function exportPayrollToCsv(
     const headers = [
         'Empleado',
         'Área',
+        'Periodicidad',
         'Días trabajados',
+        'Días del período',
+        'Horas trabajadas',
         'Retardos',
+        'Minutos retardo',
+        'Salidas anticipadas (min)',
         'Faltas',
         'Horas extra',
         'Sueldo Base (MXN)',
@@ -167,6 +185,7 @@ export function exportPayrollToCsv(
         'Bonos/Extras (MXN)',
         'Total Percepciones (MXN)',
         'Descuento Retardos (MXN)',
+        'Descuento Salidas Anticipadas (MXN)',
         'Descuento Faltas (MXN)',
         'IMSS Trabajador (MXN)',
         'ISR Retenido (MXN)',
@@ -174,6 +193,7 @@ export function exportPayrollToCsv(
         'Total Deducciones (MXN)',
         'Neto a Pagar (MXN)',
         'Estado',
+        'Motivo de Ajuste',
     ];
 
     const csvRows = [
@@ -192,8 +212,13 @@ export function exportPayrollToCsv(
         ...rows.map((r) => [
             r.name,
             r.area ?? 'General',
+            r.frequency ?? 'Ordinaria',
             String(r.days),
+            String(r.periodDays ?? r.days),
+            String(r.workedHours ?? 0),
             String(r.delays),
+            String(r.lateMinutes ?? 0),
+            String(r.earlyLeaveMinutes ?? 0),
             String(r.absences),
             String(r.extra),
             formatCurrency(r.concepts?.salary ?? r.days * r.dailyRate),
@@ -201,6 +226,7 @@ export function exportPayrollToCsv(
             formatCurrency((r.concepts?.bonus ?? 0) + (r.concepts?.customPerceptions ?? 0)),
             formatCurrency(r.perceptions),
             formatCurrency(r.concepts?.delaysPenalty ?? r.delays * 50),
+            formatCurrency(r.concepts?.earlyLeavePenalty ?? 0),
             formatCurrency(r.concepts?.absencesPenalty ?? r.absences * r.dailyRate),
             formatCurrency(r.imss ?? r.concepts?.imss ?? 0),
             formatCurrency(r.isr ?? r.concepts?.isr ?? 0),
@@ -208,6 +234,7 @@ export function exportPayrollToCsv(
             formatCurrency(r.deductions),
             formatCurrency(r.net),
             r.status,
+            r.concepts?.adjustmentReason ?? '',
         ]),
     ];
 

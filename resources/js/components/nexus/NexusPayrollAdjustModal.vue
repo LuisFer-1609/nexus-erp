@@ -191,7 +191,7 @@ const handleSave = (): void => {
                                             v-model.number="days"
                                             type="number"
                                             min="0"
-                                            max="31"
+                                            max="365"
                                             class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
                                         />
                                     </div>
@@ -341,8 +341,12 @@ const handleSave = (): void => {
                                         <span class="text-rose-600">-{{ formatCurrency(previewRow.imss ?? previewRow.concepts?.imss ?? 0) }}</span>
                                     </div>
                                     <div v-if="delays > 0" class="flex justify-between text-rose-600">
-                                        <span>Sanción Retardos ({{ delays }}):</span>
+                                        <span>Sanción Retardos ({{ delays }}<template v-if="(employee.lateMinutes ?? 0) > 0"> · {{ employee.lateMinutes }} min</template>):</span>
                                         <span>-{{ formatCurrency(delays * 50) }}</span>
+                                    </div>
+                                    <div v-if="(previewRow.concepts?.earlyLeavePenalty ?? 0) > 0" class="flex justify-between text-rose-600">
+                                        <span>Salidas anticipadas ({{ employee.earlyLeaveMinutes ?? 0 }} min):</span>
+                                        <span>-{{ formatCurrency(previewRow.concepts?.earlyLeavePenalty ?? 0) }}</span>
                                     </div>
                                     <div v-if="absences > 0" class="flex justify-between text-rose-600">
                                         <span>Descuento Faltas ({{ absences }}):</span>
