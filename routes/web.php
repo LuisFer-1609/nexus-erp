@@ -31,6 +31,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('admin')->name('admin.')->middleware(EnsurePlatformAdmin::class)->group(function () {
         Route::get('/', [PlatformAdminController::class, 'index'])->name('index');
         Route::post('companies', [CompanyController::class, 'store'])->name('companies.store');
+        Route::patch('companies/{company}', [CompanyController::class, 'update'])->whereNumber('company')->name('companies.update');
         Route::post('users', [CompanyUserController::class, 'store'])->name('users.store');
         Route::patch('users/{user}', [CompanyUserController::class, 'update'])->name('users.update');
         Route::post('users/{user}/resend-invitation', [CompanyUserController::class, 'resend'])->name('users.resend');

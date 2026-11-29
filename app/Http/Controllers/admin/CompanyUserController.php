@@ -16,15 +16,18 @@ use Illuminate\Validation\ValidationException;
 
 class CompanyUserController extends Controller
 {
+    /** Sin RFC, los usuarios de la empresa no podrían iniciar sesión. */
+    private const COMPANY_UNAVAILABLE = 'La empresa debe estar activa y tener un RFC registrado.';
+
     public function store(Request $request): RedirectResponse
     {
         $request->merge(['email' => Str::lower(trim((string) $request->input('email')))]);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'max:255', 'unique:auth_users,email'],
-            'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->where('is_active', true)],
+            'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->where('is_active', true)->whereNotNull('rfc')],
             'role_id' => ['required', 'integer', 'exists:roles,id'],
-        ]);
+        ], ['company_id.exists' => self::COMPANY_UNAVAILABLE]);
 
         $user = DB::transaction(function () use ($data): User {
             $erpUserId = DB::table('users')->insertGetId([
@@ -61,9 +64,9 @@ class CompanyUserController extends Controller
         abort_if($user->is_platform_admin, 403);
 
         $data = $request->validate([
-            'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->where('is_active', true)],
+            'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->where('is_active', true)->whereNotNull('rfc')],
             'role_id' => ['required', 'integer', 'exists:roles,id'],
-        ]);
+        ], ['company_id.exists' => self::COMPANY_UNAVAILABLE]);
 
         if ($user->password_set_at !== null && (int) $user->company_id !== (int) $data['company_id']) {
             throw ValidationException::withMessages([

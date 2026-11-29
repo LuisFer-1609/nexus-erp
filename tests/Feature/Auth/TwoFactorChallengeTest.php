@@ -20,9 +20,10 @@ test('two factor challenge can be rendered', function () {
         'confirmPassword' => true,
     ]);
 
-    $user = User::factory()->withTwoFactor()->create();
+    $user = User::factory()->forCompany()->withTwoFactor()->create();
 
     $this->post(route('login'), [
+        'rfc' => 'ACM010101AB1',
         'email' => $user->email,
         'password' => 'password',
     ]);

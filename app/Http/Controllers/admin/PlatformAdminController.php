@@ -12,7 +12,7 @@ class PlatformAdminController extends Controller
     public function index(): Response
     {
         return Inertia::render('admin/Index', [
-            'companies' => DB::table('companies')->select('id', 'name', 'is_active')->orderBy('name')->get(),
+            'companies' => DB::table('companies')->select('id', 'name', 'rfc', 'is_active')->orderBy('name')->get(),
             'roles' => DB::table('roles')->select('id', 'name')->orderBy('name')->get(),
             'users' => DB::table('auth_users as u')
                 ->leftJoin('companies as c', 'c.id', '=', 'u.company_id')

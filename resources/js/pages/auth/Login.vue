@@ -44,6 +44,32 @@ const inputClasses =
         <div class="space-y-6">
             <div class="space-y-2">
                 <Label
+                    for="rfc"
+                    class="text-[13px] font-semibold text-[#111827] dark:text-[#111827]"
+                    >RFC de la empresa</Label
+                >
+                <Input
+                    id="rfc"
+                    type="text"
+                    name="rfc"
+                    maxlength="15"
+                    v-focus
+                    :tabindex="1"
+                    autocomplete="organization"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    placeholder="ABC010101AB1"
+                    aria-describedby="rfc-help"
+                    :class="[inputClasses, 'uppercase placeholder:normal-case']"
+                />
+                <p id="rfc-help" class="text-xs text-[#64748b]">
+                    Si administras la plataforma, deja este campo vacío.
+                </p>
+                <InputError :message="errors.rfc" />
+            </div>
+
+            <div class="space-y-2">
+                <Label
                     for="email"
                     class="text-[13px] font-semibold text-[#111827] dark:text-[#111827]"
                     >Correo electrónico</Label
@@ -53,8 +79,7 @@ const inputClasses =
                     type="email"
                     name="email"
                     required
-                    v-focus
-                    :tabindex="1"
+                    :tabindex="2"
                     autocomplete="email"
                     placeholder="tu@empresa.com"
                     :class="inputClasses"
@@ -73,7 +98,7 @@ const inputClasses =
                         v-if="canResetPassword"
                         :href="request()"
                         class="text-xs font-semibold text-[#139b9e] no-underline hover:text-[#0e7f82] dark:text-[#139b9e]"
-                        :tabindex="5"
+                        :tabindex="6"
                     >
                         ¿Olvidaste tu contraseña?
                     </TextLink>
@@ -82,7 +107,7 @@ const inputClasses =
                     id="password"
                     name="password"
                     required
-                    :tabindex="2"
+                    :tabindex="3"
                     autocomplete="current-password"
                     placeholder="Contraseña"
                     :class="inputClasses"
@@ -93,7 +118,7 @@ const inputClasses =
             <Button
                 type="submit"
                 class="h-11 w-full rounded-md bg-[#23c6c8] text-sm font-semibold text-white shadow-none hover:bg-[#1eb1b3] focus-visible:ring-[#23c6c8]/30"
-                :tabindex="3"
+                :tabindex="4"
                 :disabled="processing"
                 data-test="login-button"
             >

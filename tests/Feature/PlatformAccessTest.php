@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Password;
 test('platform administrator can invite company users but cannot read company data', function () {
     Notification::fake();
     $admin = User::factory()->create(['is_platform_admin' => true]);
-    $companyId = DB::table('companies')->insertGetId(['name' => 'Acme']);
+    $companyId = DB::table('companies')->insertGetId(['name' => 'Acme', 'rfc' => 'ACM010101AB1']);
     $roleId = DB::table('roles')->insertGetId(['name' => 'Administrador', 'created_at' => now()]);
 
     $this->actingAs($admin)->get('/admin')->assertOk();
@@ -31,7 +31,7 @@ test('platform administrator can invite company users but cannot read company da
     $user->forceFill(['email_verified_at' => now(), 'password_set_at' => now()])->save();
     $this->actingAs($user)->get('/admin')->assertForbidden();
 
-    $otherCompanyId = DB::table('companies')->insertGetId(['name' => 'Otra empresa']);
+    $otherCompanyId = DB::table('companies')->insertGetId(['name' => 'Otra empresa', 'rfc' => 'OTR010101AB1']);
     $this->actingAs($admin)->patch("/admin/users/{$user->id}", [
         'company_id' => $otherCompanyId,
         'role_id' => $roleId,
@@ -40,7 +40,7 @@ test('platform administrator can invite company users but cannot read company da
 });
 
 test('invited user cannot sign in until setting a password', function () {
-    $companyId = DB::table('companies')->insertGetId(['name' => 'Acme']);
+    $companyId = DB::table('companies')->insertGetId(['name' => 'Acme', 'rfc' => 'ACM010101AB1']);
     $roleId = DB::table('roles')->insertGetId(['name' => 'Marketing', 'created_at' => now()]);
     $user = User::factory()->create([
         'company_id' => $companyId,
@@ -50,7 +50,7 @@ test('invited user cannot sign in until setting a password', function () {
         'email_verified_at' => null,
     ]);
 
-    $this->post('/login', ['email' => $user->email, 'password' => 'Secure-Password-123!'])
+    $this->post('/login', ['rfc' => 'ACM010101AB1', 'email' => $user->email, 'password' => 'Secure-Password-123!'])
         ->assertSessionHasErrors();
 
     $token = Password::broker()->createToken($user);
@@ -63,4 +63,25 @@ test('invited user cannot sign in until setting a password', function () {
 
     expect($user->fresh()->password_set_at)->not->toBeNull()
         ->and($user->fresh()->email_verified_at)->not->toBeNull();
+});
+
+test('company rfc is required, valid and unique', function () {
+    $admin = User::factory()->platformAdmin()->create();
+
+    $this->actingAs($admin)->post('/admin/companies', ['name' => 'Acme', 'rfc' => 'acm-010101-ab1'])
+        ->assertSessionHasNoErrors();
+    expect(DB::table('companies')->where('name', 'Acme')->value('rfc'))->toBe('ACM010101AB1');
+
+    foreach (['', 'ABC', 'ABC991399AB1', 'XAXX010101000', 'ACM010101AB1'] as $rfc) {
+        $this->actingAs($admin)->post('/admin/companies', ['name' => 'Otra', 'rfc' => $rfc])
+            ->assertSessionHasErrors('rfc');
+    }
+
+    $id = DB::table('companies')->insertGetId(['name' => 'Sin RFC']);
+    $this->actingAs($admin)->patch("/admin/companies/{$id}", ['rfc' => 'ACM010101AB1'])->assertSessionHasErrors('rfc');
+    $this->actingAs($admin)->patch("/admin/companies/{$id}", ['rfc' => 'SIN010101AB1'])->assertSessionHasNoErrors();
+    expect(DB::table('companies')->where('id', $id)->value('rfc'))->toBe('SIN010101AB1');
+
+    $this->actingAs(User::factory()->forCompany('USR010101AB1')->create())
+        ->patch("/admin/companies/{$id}", ['rfc' => 'HAK010101AB1'])->assertForbidden();
 });

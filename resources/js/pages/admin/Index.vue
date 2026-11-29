@@ -2,7 +2,12 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { reactive, ref } from 'vue';
 
-type Company = { id: number; name: string; is_active: boolean };
+type Company = {
+    id: number;
+    name: string;
+    rfc: string | null;
+    is_active: boolean;
+};
 type Role = { id: number; name: string };
 type CompanyUser = {
     id: number;
@@ -23,7 +28,12 @@ const props = defineProps<{
 
 const message = ref('');
 const error = ref('');
-const companyForm = useForm({ name: '' });
+const companyForm = useForm({ name: '', rfc: '' });
+const rfcs = reactive<Record<number, string>>(
+    Object.fromEntries(
+        props.companies.map((company) => [company.id, company.rfc ?? '']),
+    ),
+);
 const userForm = useForm({ name: '', email: '', company_id: '', role_id: '' });
 const assignments = reactive<
     Record<number, { company_id: number; role_id: number }>
@@ -39,10 +49,29 @@ props.users.forEach((user) => {
 function createCompany() {
     companyForm.post('/admin/companies', {
         onSuccess: () => {
+            props.companies.forEach((company) => {
+                rfcs[company.id] = company.rfc ?? '';
+            });
             companyForm.reset();
             message.value = 'Empresa creada.';
         },
     });
+}
+
+function updateRfc(company: Company) {
+    message.value = '';
+    error.value = '';
+    router.patch(
+        `/admin/companies/${company.id}`,
+        { rfc: rfcs[company.id] ?? '' },
+        {
+            preserveScroll: true,
+            onSuccess: () => (message.value = 'RFC actualizado.'),
+            onError: (errors) => {
+                error.value = errors.rfc || 'No se pudo actualizar el RFC.';
+            },
+        },
+    );
 }
 
 function createUser() {
@@ -118,7 +147,10 @@ function resend(user: CompanyUser) {
     <div class="grid gap-6 lg:grid-cols-2">
         <section class="rounded-xl border border-slate-200 bg-white p-6">
             <h2 class="text-lg font-semibold">Nueva empresa</h2>
-            <form class="mt-5 flex gap-3" @submit.prevent="createCompany">
+            <form
+                class="mt-5 flex flex-wrap gap-3"
+                @submit.prevent="createCompany"
+            >
                 <div class="min-w-0 flex-1">
                     <label
                         for="company-name"
@@ -139,6 +171,26 @@ function resend(user: CompanyUser) {
                         {{ companyForm.errors.name }}
                     </p>
                 </div>
+                <div class="w-44">
+                    <label
+                        for="company-rfc"
+                        class="mb-1 block text-sm font-medium"
+                        >RFC</label
+                    >
+                    <input
+                        id="company-rfc"
+                        v-model="companyForm.rfc"
+                        required
+                        maxlength="15"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
+                    />
+                    <p
+                        v-if="companyForm.errors.rfc"
+                        class="mt-1 text-sm text-red-600"
+                    >
+                        {{ companyForm.errors.rfc }}
+                    </p>
+                </div>
                 <button
                     type="submit"
                     :disabled="companyForm.processing"
@@ -151,10 +203,30 @@ function resend(user: CompanyUser) {
                 <li
                     v-for="company in companies"
                     :key="company.id"
-                    class="flex justify-between py-2 text-sm"
+                    class="flex items-center justify-between gap-3 py-2 text-sm"
                 >
-                    <span>{{ company.name }}</span
-                    ><span class="text-slate-500">#{{ company.id }}</span>
+                    <span class="min-w-0 truncate"
+                        >{{ company.name }}
+                        <span class="text-slate-500"
+                            >#{{ company.id }}</span
+                        ></span
+                    >
+                    <form
+                        class="flex shrink-0 items-center gap-2"
+                        @submit.prevent="updateRfc(company)"
+                    >
+                        <input
+                            v-model="rfcs[company.id]"
+                            :aria-label="`RFC de ${company.name}`"
+                            placeholder="Sin RFC"
+                            required
+                            maxlength="15"
+                            class="w-36 rounded border border-slate-300 px-2 py-1 text-sm uppercase placeholder:normal-case"
+                        />
+                        <button type="submit" class="font-medium text-cyan-700">
+                            Guardar
+                        </button>
+                    </form>
                 </li>
             </ul>
         </section>

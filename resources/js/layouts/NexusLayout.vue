@@ -82,6 +82,10 @@ const companyName = computed(
     () => (page.props.auth as { company?: string }).company ?? 'Empresa activa',
 );
 
+const companyRfc = computed(
+    () => (page.props.auth as { company_rfc?: string | null }).company_rfc,
+);
+
 const navSections: NavSection[] = [
     {
         key: 'crm',
@@ -658,14 +662,19 @@ watch(
 
                 <div class="flex min-w-0 items-center gap-2.5">
                     <Building2 class="hidden size-4 text-[#23c6c8] sm:block" />
-                    <div class="min-w-0">
+                    <div class="min-w-0" data-test="active-company">
                         <p
                             class="truncate text-sm font-semibold text-slate-900"
                         >
                             {{ companyName }}
                         </p>
                         <p class="truncate text-xs text-slate-500">
-                            Contexto de trabajo
+                            <span
+                                v-if="companyRfc"
+                                class="rounded bg-[#23c6c8]/10 px-1.5 py-0.5 font-semibold text-[#0e7f82]"
+                                >RFC: {{ companyRfc }}</span
+                            >
+                            <template v-else>Sin RFC registrado</template>
                         </p>
                     </div>
                 </div>
