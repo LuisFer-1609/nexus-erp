@@ -3,6 +3,7 @@
 namespace App\Services\Ai\Tools;
 
 use App\Models\AiPendingAction;
+use App\Services\Ai\AccessLevel;
 use App\Services\Ai\Actions\PendingActionService;
 use App\Services\Ai\Documents\ColumnPolicy;
 use App\Services\Ai\Documents\LabelResolver;
@@ -36,7 +37,13 @@ class Toolbox
         private readonly ReportService $reports,
         private readonly PreNominaService $payroll,
         private readonly PlatformUpdates $updates,
+        private readonly AccessLevel $access = AccessLevel::Owner,
     ) {}
+
+    public function access(): AccessLevel
+    {
+        return $this->access;
+    }
 
     /**
      * Resumen de tablas y columnas consultables para el prompt del sistema.
@@ -44,6 +51,11 @@ class Toolbox
      */
     public function schemaDescription(): string
     {
+        // Quien no puede ver datos de la empresa tampoco recibe la lista de tablas.
+        if (! $this->access->canSeeCompanyData()) {
+            return '';
+        }
+
         try {
             return Cache::remember('nexus_ai:schema_text', 300, function (): string {
                 $this->boot();
@@ -64,81 +76,94 @@ class Toolbox
      */
     public function declarations(): array
     {
+        $allowed = $this->access->tools();
+        $declarations = array_values(array_filter(
+            $this->allDeclarations(),
+            static fn (array $declaration): bool => in_array($declaration['name'], $allowed, true),
+        ));
+
+        return [['functionDeclarations' => $declarations]];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function allDeclarations(): array
+    {
         $query = ['type' => 'OBJECT', 'properties' => $this->queryProperties(), 'required' => ['tabla']];
 
-        return [[
-            'functionDeclarations' => [
-                [
-                    'name' => 'consultar_datos',
-                    'description' => 'Consulta datos reales de la empresa del usuario (siempre limitados a su empresa). Úsala para conteos, totales, promedios, listados, filtros por fecha, estado o nombre y agrupaciones. No escribas SQL: describe la consulta. Si no conoces los valores exactos de una columna de texto, primero agrupa por esa columna para verlos.',
-                    'parameters' => $query,
-                ],
-                [
-                    'name' => 'generar_reporte_pdf',
-                    'description' => 'Genera un reporte PDF con la plantilla de Nexus. Cada sección lleva su propia consulta y el sistema pone los datos reales: tú NO copies cifras. El PDF aparece como tarjeta de descarga en el chat.',
-                    'parameters' => [
-                        'type' => 'OBJECT',
-                        'properties' => [
-                            'titulo' => ['type' => 'STRING', 'description' => 'Título del reporte.'],
-                            'subtitulo' => ['type' => 'STRING', 'description' => 'Periodo o alcance, por ejemplo «Noviembre de 2026». Opcional.'],
-                            'secciones' => [
-                                'type' => 'ARRAY',
-                                'description' => 'Secciones del reporte (máximo 8).',
-                                'items' => [
-                                    'type' => 'OBJECT',
-                                    'properties' => [
-                                        'titulo' => ['type' => 'STRING', 'description' => 'Encabezado de la sección.'],
-                                        'descripcion' => ['type' => 'STRING', 'description' => 'Qué muestra la sección, sin cifras. Opcional.'],
-                                        'encabezados' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING'], 'description' => 'Encabezados de las columnas EN ESPAÑOL, en el mismo orden y cantidad que las columnas del resultado (primero las de agrupación y luego las agregaciones). Opcional pero recomendado.'],
-                                        'consulta' => ['type' => 'OBJECT', 'properties' => $this->queryProperties(), 'required' => ['tabla']],
-                                        'grafica' => [
-                                            'type' => 'OBJECT',
-                                            'description' => 'Gráfica opcional de la sección. Úsala cuando comparar categorías o ver una tendencia aporte claridad. Los valores los calcula el sistema a partir de las columnas indicadas.',
-                                            'properties' => [
-                                                'tipo' => ['type' => 'STRING', 'description' => 'barras (comparar), lineas (tendencia en el tiempo), pastel o dona (proporciones de un total).'],
-                                                'columna_etiqueta' => ['type' => 'INTEGER', 'description' => 'Índice (desde 0) de la columna con las categorías o nombres.'],
-                                                'columna_valor' => ['type' => 'INTEGER', 'description' => 'Índice (desde 0) de la columna numérica a graficar.'],
-                                            ],
-                                            'required' => ['tipo', 'columna_etiqueta', 'columna_valor'],
+        return [
+
+            [
+                'name' => 'consultar_datos',
+                'description' => 'Consulta datos reales de la empresa del usuario (siempre limitados a su empresa). Úsala para conteos, totales, promedios, listados, filtros por fecha, estado o nombre y agrupaciones. No escribas SQL: describe la consulta. Si no conoces los valores exactos de una columna de texto, primero agrupa por esa columna para verlos.',
+                'parameters' => $query,
+            ],
+            [
+                'name' => 'generar_reporte_pdf',
+                'description' => 'Genera un reporte PDF con la plantilla de Nexus. Cada sección lleva su propia consulta y el sistema pone los datos reales: tú NO copies cifras. El PDF aparece como tarjeta de descarga en el chat.',
+                'parameters' => [
+                    'type' => 'OBJECT',
+                    'properties' => [
+                        'titulo' => ['type' => 'STRING', 'description' => 'Título del reporte.'],
+                        'subtitulo' => ['type' => 'STRING', 'description' => 'Periodo o alcance, por ejemplo «Noviembre de 2026». Opcional.'],
+                        'secciones' => [
+                            'type' => 'ARRAY',
+                            'description' => 'Secciones del reporte (máximo 8).',
+                            'items' => [
+                                'type' => 'OBJECT',
+                                'properties' => [
+                                    'titulo' => ['type' => 'STRING', 'description' => 'Encabezado de la sección.'],
+                                    'descripcion' => ['type' => 'STRING', 'description' => 'Qué muestra la sección, sin cifras. Opcional.'],
+                                    'encabezados' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING'], 'description' => 'Encabezados de las columnas EN ESPAÑOL, en el mismo orden y cantidad que las columnas del resultado (primero las de agrupación y luego las agregaciones). Opcional pero recomendado.'],
+                                    'consulta' => ['type' => 'OBJECT', 'properties' => $this->queryProperties(), 'required' => ['tabla']],
+                                    'grafica' => [
+                                        'type' => 'OBJECT',
+                                        'description' => 'Gráfica opcional de la sección. Úsala cuando comparar categorías o ver una tendencia aporte claridad. Los valores los calcula el sistema a partir de las columnas indicadas.',
+                                        'properties' => [
+                                            'tipo' => ['type' => 'STRING', 'description' => 'barras (comparar), lineas (tendencia en el tiempo), pastel o dona (proporciones de un total).'],
+                                            'columna_etiqueta' => ['type' => 'INTEGER', 'description' => 'Índice (desde 0) de la columna con las categorías o nombres.'],
+                                            'columna_valor' => ['type' => 'INTEGER', 'description' => 'Índice (desde 0) de la columna numérica a graficar.'],
                                         ],
+                                        'required' => ['tipo', 'columna_etiqueta', 'columna_valor'],
                                     ],
-                                    'required' => ['titulo', 'consulta'],
                                 ],
+                                'required' => ['titulo', 'consulta'],
                             ],
                         ],
-                        'required' => ['titulo', 'secciones'],
                     ],
-                ],
-                [
-                    'name' => 'novedades_plataforma',
-                    'description' => 'Devuelve las novedades y actualizaciones recientes de la plataforma. Úsala cuando pregunten qué hay de nuevo, qué cambió o qué actualizaciones hay. Explícalas en lenguaje sencillo para un usuario de negocio.',
-                    'parameters' => ['type' => 'OBJECT', 'properties' => ['limite' => ['type' => 'INTEGER', 'description' => 'Cuántas novedades (por defecto 12).']]],
-                ],
-                [
-                    'name' => 'preparar_prenomina',
-                    'description' => 'Calcula una vista previa de la pre-nómina de un periodo con las asistencias y deja lista la acción para generarla. NO genera nada todavía: el usuario debe confirmarla con un botón. Después de usarla, resume la vista previa y pídele que confirme.',
-                    'parameters' => [
-                        'type' => 'OBJECT',
-                        'properties' => [
-                            'inicio' => ['type' => 'STRING', 'description' => 'Fecha de inicio AAAA-MM-DD.'],
-                            'fin' => ['type' => 'STRING', 'description' => 'Fecha de fin AAAA-MM-DD.'],
-                            'frecuencia' => ['type' => 'STRING', 'description' => 'semanal, quincenal o mensual. Si se omite se deduce de la duración.'],
-                        ],
-                        'required' => ['inicio', 'fin'],
-                    ],
-                ],
-                [
-                    'name' => 'pedir_aclaracion',
-                    'description' => 'Úsala cuando falte un dato esencial para ayudar (por ejemplo, de qué periodo quiere el reporte). Formula UNA pregunta breve.',
-                    'parameters' => ['type' => 'OBJECT', 'properties' => ['pregunta' => ['type' => 'STRING', 'description' => 'La pregunta para el usuario.']], 'required' => ['pregunta']],
-                ],
-                [
-                    'name' => 'sin_datos',
-                    'description' => 'Úsala cuando la pregunta no se pueda responder con los datos de la empresa ni con las demás herramientas.',
-                    'parameters' => ['type' => 'OBJECT', 'properties' => ['motivo' => ['type' => 'STRING', 'description' => 'Por qué no hay información.']]],
+                    'required' => ['titulo', 'secciones'],
                 ],
             ],
-        ]];
+            [
+                'name' => 'novedades_plataforma',
+                'description' => 'Devuelve las novedades y actualizaciones recientes de la plataforma. Úsala cuando pregunten qué hay de nuevo, qué cambió o qué actualizaciones hay. Explícalas en lenguaje sencillo para un usuario de negocio.',
+                'parameters' => ['type' => 'OBJECT', 'properties' => ['limite' => ['type' => 'INTEGER', 'description' => 'Cuántas novedades (por defecto 12).']]],
+            ],
+            [
+                'name' => 'preparar_prenomina',
+                'description' => 'Calcula una vista previa de la pre-nómina de un periodo con las asistencias y deja lista la acción para generarla. NO genera nada todavía: el usuario debe confirmarla con un botón. Después de usarla, resume la vista previa y pídele que confirme.',
+                'parameters' => [
+                    'type' => 'OBJECT',
+                    'properties' => [
+                        'inicio' => ['type' => 'STRING', 'description' => 'Fecha de inicio AAAA-MM-DD.'],
+                        'fin' => ['type' => 'STRING', 'description' => 'Fecha de fin AAAA-MM-DD.'],
+                        'frecuencia' => ['type' => 'STRING', 'description' => 'semanal, quincenal o mensual. Si se omite se deduce de la duración.'],
+                    ],
+                    'required' => ['inicio', 'fin'],
+                ],
+            ],
+            [
+                'name' => 'pedir_aclaracion',
+                'description' => 'Úsala cuando falte un dato esencial para ayudar (por ejemplo, de qué periodo quiere el reporte). Formula UNA pregunta breve.',
+                'parameters' => ['type' => 'OBJECT', 'properties' => ['pregunta' => ['type' => 'STRING', 'description' => 'La pregunta para el usuario.']], 'required' => ['pregunta']],
+            ],
+            [
+                'name' => 'sin_datos',
+                'description' => 'Úsala cuando la pregunta no se pueda responder con los datos de la empresa ni con las demás herramientas.',
+                'parameters' => ['type' => 'OBJECT', 'properties' => ['motivo' => ['type' => 'STRING', 'description' => 'Por qué no hay información.']]],
+            ],
+        ];
     }
 
     /**
@@ -146,6 +171,11 @@ class Toolbox
      */
     public function execute(string $name, array $args): ToolOutcome
     {
+        // Segunda barrera: aunque el modelo pida una herramienta que no se le declaró, no se ejecuta.
+        if (! in_array($name, $this->access->tools(), true)) {
+            return new ToolOutcome(['error' => 'No tienes permiso para usar esa herramienta en esta conversación.']);
+        }
+
         try {
             return match ($name) {
                 'consultar_datos' => $this->consultarDatos($args),
