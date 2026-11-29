@@ -252,13 +252,19 @@ test('el usuario puede cancelar una acción propuesta', function () {
     expect($action->fresh()->status)->toBe('cancelled');
 });
 
-test('la pantalla completa del asistente la ven solo usuarios autenticados', function () {
-    $this->get('/crm/asistente')->assertRedirect();
+test('la pantalla completa del asistente vive en Nexus IA y requiere autenticación', function () {
+    $this->get(route('ia.asistente'))->assertRedirect(route('login'));
 
-    $this->withoutVite()->actingAs(chatUser())
-        ->get('/crm/asistente')
+    $company = otherCompany();
+    $role = DB::table('roles')->insertGetId(['name' => 'Recursos Humanos', 'created_at' => now()]);
+    $user = User::factory()->create(['company_id' => $company, 'role_id' => $role]);
+
+    $this->withoutVite()->actingAs($user)
+        ->get(route('ia.asistente'))
         ->assertOk()
-        ->assertInertia(fn ($page) => $page->component('crm/Asistente'));
+        ->assertInertia(fn ($page) => $page->component('ia/Asistente'));
+
+    $this->get('/crm/asistente')->assertNotFound();
 });
 
 test('una pregunta que cita un mensaje con imagen envía esa imagen al asistente', function () {

@@ -27,6 +27,10 @@ class AdminUserSeeder extends Seeder
                 'name' => 'Administrador NexusERP',
                 'email_verified_at' => now(),
                 'password' => Hash::make($password),
+                'is_platform_admin' => true,
+                'company_id' => null,
+                'role_id' => null,
+                'password_set_at' => now(),
             ],
         );
 

@@ -11,8 +11,8 @@ import { update } from '@/routes/password';
 
 defineOptions({
     layout: {
-        title: 'Reset password',
-        description: 'Please enter your new password below',
+        title: 'Establecer contraseña',
+        description: 'Escribe una contraseña segura para acceder a NexusERP.',
     },
 });
 
@@ -23,67 +23,83 @@ const props = defineProps<{
 }>();
 
 const inputEmail = ref(props.email);
+
+const inputClasses =
+    'h-12 rounded-[7px] border-[#e2e8f0] bg-white px-4 text-base text-[#111827] shadow-none placeholder:text-[#94a3b8] focus-visible:border-[#23c6c8] focus-visible:ring-2 focus-visible:ring-[#23c6c8]/15 dark:border-[#e2e8f0] dark:bg-white dark:text-[#111827] dark:placeholder:text-[#94a3b8]';
+
+const readonlyClasses =
+    'h-12 rounded-[7px] border-[#e2e8f0] bg-[#f8fafc] px-4 text-base text-[#475569] shadow-none dark:border-[#e2e8f0] dark:bg-[#f8fafc] dark:text-[#475569]';
+
+const labelClasses =
+    'text-[13px] font-semibold text-[#111827] dark:text-[#111827]';
 </script>
 
 <template>
-    <Head title="Reset password" />
+    <Head title="Establecer contraseña" />
 
     <Form
         v-bind="update.form()"
         :transform="(data) => ({ ...data, token, email })"
         :reset-on-success="['password', 'password_confirmation']"
         v-slot="{ errors, processing }"
+        class="flex flex-col"
     >
-        <div class="grid gap-6">
-            <div class="grid gap-2">
-                <Label for="email">Email</Label>
+        <div class="space-y-6">
+            <div class="space-y-2">
+                <Label for="email" :class="labelClasses"
+                    >Correo electrónico</Label
+                >
                 <Input
                     id="email"
                     type="email"
                     name="email"
                     autocomplete="email"
                     v-model="inputEmail"
-                    class="mt-1 block w-full"
                     readonly
+                    :class="readonlyClasses"
                 />
-                <InputError :message="errors.email" class="mt-2" />
+                <InputError :message="errors.email" />
             </div>
 
-            <div class="grid gap-2">
-                <Label for="password">Password</Label>
+            <div class="space-y-2">
+                <Label for="password" :class="labelClasses"
+                    >Nueva contraseña</Label
+                >
                 <PasswordInput
                     id="password"
                     name="password"
                     autocomplete="new-password"
-                    class="mt-1 block w-full"
                     autofocus
-                    placeholder="Password"
+                    placeholder="Contraseña"
                     :passwordrules="passwordRules"
+                    :class="inputClasses"
                 />
                 <InputError :message="errors.password" />
             </div>
 
-            <div class="grid gap-2">
-                <Label for="password_confirmation"> Confirm password </Label>
+            <div class="space-y-2">
+                <Label for="password_confirmation" :class="labelClasses"
+                    >Confirmar contraseña</Label
+                >
                 <PasswordInput
                     id="password_confirmation"
                     name="password_confirmation"
                     autocomplete="new-password"
-                    class="mt-1 block w-full"
-                    placeholder="Confirm password"
+                    placeholder="Confirmar contraseña"
                     :passwordrules="passwordRules"
+                    :class="inputClasses"
                 />
                 <InputError :message="errors.password_confirmation" />
             </div>
 
             <Button
                 type="submit"
-                class="mt-4 w-full"
+                class="h-11 w-full rounded-md bg-[#23c6c8] text-sm font-semibold text-white shadow-none hover:bg-[#1eb1b3] focus-visible:ring-[#23c6c8]/30"
                 :disabled="processing"
                 data-test="reset-password-button"
             >
                 <Spinner v-if="processing" />
-                Reset password
+                Establecer contraseña
             </Button>
         </div>
     </Form>

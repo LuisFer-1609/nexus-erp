@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Contracts\Crm\Meta\MetaClient;
+use App\Infrastructure\Crm\Meta\GraphMetaAdapter;
 use App\Services\Ai\Contracts\EmbeddingClient;
 use App\Services\Ai\GeminiClient;
 use App\Services\Ai\GeminiEmbeddingClient;
@@ -20,6 +22,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(MetaClient::class, GraphMetaAdapter::class);
         $this->registerAi();
     }
 
