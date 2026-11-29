@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { ElOption, ElSelect } from 'element-plus';
 import { onMounted, ref } from 'vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
 
@@ -89,24 +90,22 @@ onMounted(() => {
         >
             <label class="text-sm"
                 >Business Manager
-                <select
+                <ElSelect
                     v-model="businessForm.business_id"
-                    required
-                    class="mt-1 block rounded-lg border border-slate-300 px-3 py-2"
+                    placeholder="Selecciona un negocio"
+                    class="mt-1 block w-72"
                 >
-                    <option value="">Selecciona un negocio</option>
-                    <option
+                    <ElOption
                         v-for="business in businesses"
                         :key="business.id"
+                        :label="business.name"
                         :value="business.id"
-                    >
-                        {{ business.name }}
-                    </option>
-                </select>
+                    />
+                </ElSelect>
             </label>
             <button
                 type="submit"
-                :disabled="businessForm.processing"
+                :disabled="businessForm.processing || !businessForm.business_id"
                 class="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             >
                 {{ businessName ? 'Cambiar negocio' : 'Conectar negocio' }}

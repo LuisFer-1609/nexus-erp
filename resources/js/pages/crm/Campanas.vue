@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
+import { ElOption, ElSelect } from 'element-plus';
 import NexusEmptyState from '@/components/nexus/NexusEmptyState.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
 
@@ -364,22 +365,22 @@ onMounted(() => {
             <h2 class="text-lg font-semibold">Consultar campañas</h2>
             <div class="mt-4 flex flex-wrap items-end gap-3">
                 <label class="text-sm"
-                    >Cuenta publicitaria<select
+                    >Cuenta publicitaria
+                    <ElSelect
                         v-model="selectedAccountId"
-                        class="mt-1 block rounded-lg border border-slate-300 px-3 py-2"
+                        placeholder="Selecciona una cuenta"
+                        class="mt-1 block w-72"
                         @change="loadCampaigns"
                     >
-                        <option value="">Selecciona una cuenta</option>
-                        <option
+                        <ElOption
                             v-for="account in accounts.filter(
                                 (item) => item.linked,
                             )"
                             :key="account.id"
+                            :label="`${account.name} (${account.id})`"
                             :value="account.id"
-                        >
-                            {{ account.name }} ({{ account.id }})
-                        </option>
-                    </select></label
+                        />
+                    </ElSelect></label
                 >
                 <label class="text-sm"
                     >Desde<input

@@ -55,11 +55,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('leads', [CrmController::class, 'leads'])->name('leads');
             Route::get('clientes', [CrmController::class, 'clientes'])->name('clientes');
             Route::get('clientes/{cliente}', [CrmController::class, 'cliente'])->name('clientes.show');
-            Route::get('asistente', [CrmController::class, 'asistente'])->name('asistente');
             Route::get('configuracion', [CrmController::class, 'configuracion'])->middleware(EnsureCompanyRole::class.':Administrador')->name('configuracion');
         });
 
         Route::prefix('ia')->name('ia.')->group(function () {
+            Route::inertia('asistente', 'ia/Asistente')->name('asistente');
             Route::post('chat', IaChatController::class)->middleware('throttle:30,1')->name('chat');
             Route::get('whatsapp', [WhatsappController::class, 'index'])->name('whatsapp');
             Route::post('whatsapp/iniciar', [WhatsappController::class, 'start'])->middleware('throttle:10,1')->name('whatsapp.iniciar');
@@ -79,7 +79,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('acciones/{action}/cancelar', [IaActionController::class, 'cancel'])->middleware('throttle:20,1')->name('acciones.cancelar');
         });
 
-        Route::prefix('pre-nomina')->name('pre-nomina.')->group(function () {
+        Route::prefix('pre-nomina')->name('pre-nomina.')->middleware(EnsureCompanyRole::class.':Administrador,Recursos Humanos')->group(function () {
             Route::get('/', [PreNominaController::class, 'index'])->name('index');
             Route::get('empleados', [PreNominaController::class, 'empleados'])->name('empleados');
             Route::get('asistencias', [PreNominaController::class, 'asistencias'])->name('asistencias');
