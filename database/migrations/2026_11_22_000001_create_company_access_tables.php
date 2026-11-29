@@ -11,10 +11,8 @@ return new class extends Migration
     {
         Schema::table('auth_users', function (Blueprint $table) {
             $table->boolean('is_platform_admin')->default(false);
-            $table->integer('company_id')->nullable();
             $table->integer('role_id')->nullable();
             $table->timestamp('password_set_at')->nullable();
-            $table->foreign('company_id')->references('id')->on('companies');
             $table->foreign('role_id')->references('id')->on('roles');
         });
 
@@ -24,9 +22,8 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('auth_users', function (Blueprint $table) {
-            $table->dropForeign(['company_id']);
             $table->dropForeign(['role_id']);
-            $table->dropColumn(['is_platform_admin', 'company_id', 'role_id', 'password_set_at']);
+            $table->dropColumn(['is_platform_admin', 'role_id', 'password_set_at']);
         });
     }
 };

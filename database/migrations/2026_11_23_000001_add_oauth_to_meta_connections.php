@@ -37,7 +37,6 @@ return new class extends Migration
 
         Schema::table('meta_connections', function (Blueprint $table) {
             $table->dropIndex(['company_id', 'business_id']);
-            $table->dropUnique(['auth_user_id']);
             $table->dropConstrainedForeignId('auth_user_id');
             $table->dropColumn(['meta_user_id', 'business_id', 'business_name', 'expires_at']);
             $table->unique('company_id');

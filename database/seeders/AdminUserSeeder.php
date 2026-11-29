@@ -30,6 +30,7 @@ class AdminUserSeeder extends Seeder
                 'is_platform_admin' => true,
                 'company_id' => null,
                 'role_id' => null,
+                'password_set_at' => now(),
             ],
         );
 
