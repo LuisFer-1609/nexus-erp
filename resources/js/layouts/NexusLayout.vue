@@ -141,7 +141,10 @@ const navSections: NavSection[] = [
         label: 'NEXUS IA',
         icon: Bot,
         paths: ['/ia'],
-        items: [{ label: 'WhatsApp', href: '/ia/whatsapp', icon: Smartphone }],
+        items: [
+            { label: 'Asistente', href: '/ia/asistente', icon: Bot },
+            { label: 'WhatsApp', href: '/ia/whatsapp', icon: Smartphone },
+        ],
     },
 ];
 
@@ -175,13 +178,6 @@ const searchCatalog = computed(() => {
                         (item.href !== '/crm/configuracion' ||
                             roleName.value === 'Administrador')),
             );
-        }
-
-        if (section.key === 'ai') {
-            items = [
-                { label: 'Asistente', href: '/ia/asistente', icon: Bot },
-                ...items,
-            ];
         }
 
         return items.map((item) => ({
