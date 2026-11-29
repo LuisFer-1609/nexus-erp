@@ -38,11 +38,6 @@ class CrmController extends Controller
         ]);
     }
 
-    public function asistente(): Response
-    {
-        return Inertia::render('crm/Asistente');
-    }
-
     public function configuracion(Request $request, MetaAccess $access): Response
     {
         $connection = $access->connection($request);

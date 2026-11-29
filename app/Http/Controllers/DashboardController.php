@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -13,17 +14,21 @@ class DashboardController extends Controller
     {
         $canViewCrm = in_array($request->user()->role?->name, ['Administrador', 'Marketing'], true);
         $companyId = (int) $request->user()->company_id;
+        $end = now()->startOfDay();
+        $start = $end->copy()->subDays(29);
+        $period = ['since' => $start->toDateString(), 'until' => $end->toDateString()];
 
         return Inertia::render('Dashboard', [
             'canViewCrm' => $canViewCrm,
+            'period' => $period,
             // Campañas en vivo vienen de Meta desde el navegador; esto es la copia guardada.
-            'savedCampaigns' => $canViewCrm ? $this->savedCampaigns($companyId) : [],
-            'leadStats' => $canViewCrm ? $this->leadStats($companyId) : null,
+            'savedCampaigns' => $canViewCrm ? $this->savedCampaigns($companyId, $period['since'], $period['until']) : [],
+            'leadStats' => $canViewCrm ? $this->leadStats($companyId, $start, $end->copy()->addDay()) : null,
         ]);
     }
 
     /** @return array<int, array<string, mixed>> */
-    private function savedCampaigns(int $companyId): array
+    private function savedCampaigns(int $companyId, string $since, string $until): array
     {
         // Una fila por campaña: la copia guardada más reciente.
         return DB::table('meta_saved_campaigns as sc')
@@ -31,7 +36,10 @@ class DashboardController extends Controller
                 ->on('a.external_id', '=', 'sc.ad_account_id')
                 ->on('a.company_id', '=', 'sc.company_id'))
             ->where('sc.company_id', $companyId)
+            ->where('sc.period_start', $since)
+            ->where('sc.period_end', $until)
             ->orderByDesc('sc.fetched_at')
+            ->orderByDesc('sc.id')
             ->get([
                 'sc.meta_campaign_id as id',
                 'sc.name',
@@ -56,13 +64,13 @@ class DashboardController extends Controller
     }
 
     /** @return array{total: int, byStage: array<int, array{name: string, count: int}>, bySource: array<int, array{name: string, count: int}>} */
-    private function leadStats(int $companyId): array
+    private function leadStats(int $companyId, CarbonInterface $start, CarbonInterface $endExclusive): array
     {
-        // Mismo rango de 30 días que las campañas de Meta. Columnas calificadas: lead_stages y lead_sources también tienen deleted_at y created_at.
         $base = DB::table('leads')
             ->where('leads.company_id', $companyId)
             ->whereNull('leads.deleted_at')
-            ->where('leads.created_at', '>=', now()->subDays(29)->startOfDay());
+            ->where('leads.created_at', '>=', $start)
+            ->where('leads.created_at', '<', $endExclusive);
 
         return [
             'total' => (clone $base)->count(),

@@ -25,6 +25,7 @@ type LeadStats = {
 
 const props = defineProps<{
     canViewCrm: boolean;
+    period: { since: string; until: string };
     savedCampaigns: Campaign[];
     leadStats: LeadStats | null;
 }>();
@@ -37,27 +38,51 @@ const activeCampaigns = computed(() =>
 const loading = ref(props.canViewCrm);
 const error = ref('');
 const hasAccounts = ref(false);
-const since = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
-const until = new Date().toISOString().slice(0, 10);
+const dateFormatter = new Intl.DateTimeFormat('es-MX', {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+});
+const periodLabel = computed(() =>
+    dateFormatter.formatRange(
+        new Date(props.period.since),
+        new Date(props.period.until),
+    ),
+);
 
 const sum = (values: (string | number | undefined)[]) =>
     values.reduce<number>((total, value) => total + Number(value ?? 0), 0);
-const spend = computed(() =>
-    sum(activeCampaigns.value.map((campaign) => campaign.metrics.spend)),
+const currencies = computed(() =>
+    [...new Set(activeCampaigns.value.map((campaign) => campaign.currency))]
+        .filter((code) => /^[A-Z]{3}$/.test(code))
+        .sort(),
 );
+const preferredCurrency = ref('');
+const currency = computed(() =>
+    currencies.value.includes(preferredCurrency.value)
+        ? preferredCurrency.value
+        : (currencies.value[0] ?? ''),
+);
+const campaignsInCurrency = computed(() =>
+    currency.value
+        ? activeCampaigns.value.filter(
+              (campaign) => campaign.currency === currency.value,
+          )
+        : [],
+);
+const spend = computed(() =>
+    sum(campaignsInCurrency.value.map((campaign) => campaign.metrics.spend)),
+);
+const formatAmount = (amount: number) =>
+    amount.toLocaleString('es-MX', {
+        style: 'currency',
+        currency: currency.value,
+        currencyDisplay: 'code',
+    });
 const clicks = computed(() =>
     sum(activeCampaigns.value.map((campaign) => campaign.metrics.clicks)),
 );
 const impressions = computed(() =>
     sum(activeCampaigns.value.map((campaign) => campaign.metrics.impressions)),
-);
-const currencies = computed(
-    () =>
-        [
-            ...new Set(
-                activeCampaigns.value.map((campaign) => campaign.currency),
-            ),
-        ].join(', ') || '—',
 );
 const ctr = computed(() =>
     impressions.value
@@ -66,14 +91,12 @@ const ctr = computed(() =>
 );
 const costPerLead = computed(() => {
     const leads = props.leadStats?.total ?? 0;
-    return leads && spend.value
-        ? (spend.value / leads).toLocaleString('es-MX', {
-              maximumFractionDigits: 2,
-          })
+    return leads && currency.value
+        ? formatAmount(spend.value / leads)
         : '—';
 });
 const topCampaigns = computed(() =>
-    [...activeCampaigns.value]
+    [...campaignsInCurrency.value]
         .sort(
             (a, b) =>
                 Number(b.metrics.spend ?? 0) - Number(a.metrics.spend ?? 0),
@@ -100,8 +123,7 @@ onMounted(async () => {
             accounts.map(async (account) => {
                 const params = new URLSearchParams({
                     account_id: account.id,
-                    since,
-                    until,
+                    ...props.period,
                 });
                 const result = await fetch(`/crm/meta/campaigns?${params}`, {
                     headers: { Accept: 'application/json' },
@@ -144,47 +166,66 @@ onMounted(async () => {
         description="Campañas de Meta de los últimos 30 días."
     />
     <p
-        v-if="error"
+        v-if="source === 'meta' && error"
         role="alert"
         class="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
     >
         {{ error }}
     </p>
     <template v-if="canViewCrm">
-        <div
-            class="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 text-sm"
-        >
-            <button
-                v-for="option in [
-                    { value: 'meta', label: 'Meta en vivo' },
-                    { value: 'local', label: 'Guardado en CRM' },
-                ]"
-                :key="option.value"
-                type="button"
-                class="rounded-md px-3 py-1.5 font-medium"
-                :class="
-                    source === option.value
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600'
-                "
-                :aria-pressed="source === option.value"
-                @click="source = option.value as 'meta' | 'local'"
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+            <div
+                class="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-sm"
             >
-                {{ option.label }}
-            </button>
+                <button
+                    v-for="option in [
+                        { value: 'meta', label: 'Meta en vivo' },
+                        { value: 'local', label: 'Guardado en CRM' },
+                    ]"
+                    :key="option.value"
+                    type="button"
+                    class="rounded-md px-3 py-1.5 font-medium"
+                    :class="
+                        source === option.value
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600'
+                    "
+                    :aria-pressed="source === option.value"
+                    @click="source = option.value as 'meta' | 'local'"
+                >
+                    {{ option.label }}
+                </button>
+            </div>
+            <p class="text-sm text-slate-600">{{ periodLabel }}</p>
+            <label
+                v-if="currencies.length > 1"
+                class="flex items-center gap-2 text-sm"
+            >
+                Moneda
+                <select
+                    :value="currency"
+                    class="rounded-lg border border-slate-300 bg-white px-2 py-1.5"
+                    @change="
+                        preferredCurrency = ($event.target as HTMLSelectElement).value
+                    "
+                >
+                    <option v-for="code in currencies" :key="code" :value="code">
+                        {{ code }}
+                    </option>
+                </select>
+            </label>
         </div>
         <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <NexusKpiCard
                 label="Gasto en Meta"
-                :value="
-                    spend.toLocaleString('es-MX', { maximumFractionDigits: 2 })
-                "
-                :helper="currencies"
+                :value="currency ? formatAmount(spend) : '—'"
                 tone="cyan"
             />
             <NexusKpiCard
                 label="Clics"
-                :value="clicks.toLocaleString('es-MX')"
+                :value="
+                    activeCampaigns.length ? clicks.toLocaleString('es-MX') : '—'
+                "
                 :helper="`CTR ${ctr}`"
                 tone="violet"
             />
@@ -197,13 +238,17 @@ onMounted(async () => {
             <NexusKpiCard
                 label="Costo por lead"
                 :value="costPerLead"
-                helper="Gasto Meta / leads"
+                helper="Gasto en la moneda elegida / leads del CRM"
                 tone="amber"
             />
         </div>
         <div class="mb-6 grid gap-4 lg:grid-cols-3">
             <section class="rounded-xl border border-slate-200 bg-white p-6">
-                <h2 class="text-base font-semibold">Top campañas por gasto</h2>
+                <h2 class="text-base font-semibold">
+                    Top campañas por gasto<span v-if="currency">
+                        ({{ currency }})</span
+                    >
+                </h2>
                 <ul v-if="topCampaigns.length" class="mt-3 space-y-2 text-sm">
                     <li
                         v-for="campaign in topCampaigns"
@@ -309,15 +354,17 @@ onMounted(async () => {
             </table>
         </div>
     </section>
-    <p v-else-if="loading" class="text-sm text-slate-500">
+    <p v-else-if="source === 'meta' && loading" class="text-sm text-slate-500">
         Consultando campañas de Meta…
     </p>
-    <div v-else-if="canViewCrm && !error">
+    <div v-else-if="canViewCrm && (source === 'local' || !error)">
         <NexusEmptyState
             :description="
-                hasAccounts
-                    ? 'No hay campañas disponibles en las cuentas conectadas.'
-                    : 'Vincula una cuenta publicitaria para ver las campañas.'
+                source === 'local'
+                    ? 'Consulta y guarda las campañas para el período indicado.'
+                    : hasAccounts
+                      ? 'No hay campañas disponibles en las cuentas conectadas.'
+                      : 'Vincula una cuenta publicitaria para ver las campañas.'
             "
         />
         <Link

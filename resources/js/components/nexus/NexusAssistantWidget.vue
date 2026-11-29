@@ -73,7 +73,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
                         <span>Nuevo</span>
                     </button>
                     <Link
-                        href="/crm/asistente"
+                        href="/ia/asistente"
                         class="relative flex size-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#23c6c8] motion-reduce:transition-none"
                         aria-label="Abrir en pantalla completa"
                         @click="open = false"
