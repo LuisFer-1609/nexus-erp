@@ -2,7 +2,6 @@
 import { Form } from '@inertiajs/vue3';
 import { useTemplateRef } from 'vue';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
-import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import { Button } from '@/components/ui/button';
@@ -19,31 +18,40 @@ import {
 import { Label } from '@/components/ui/label';
 
 const passwordInput = useTemplateRef('passwordInput');
+
+const inputClasses =
+    'h-10 rounded-lg border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:border-[#23c6c8] focus-visible:ring-2 focus-visible:ring-[#23c6c8]/15 dark:border-slate-200 dark:bg-white dark:text-slate-900 dark:placeholder:text-slate-400';
 </script>
 
 <template>
-    <div class="space-y-6">
-        <Heading
-            variant="small"
-            title="Delete account"
-            description="Delete your account and all of its resources"
-        />
+    <section
+        class="rounded-xl border border-red-100 bg-white p-6 dark:bg-white"
+    >
+        <h2 class="text-lg font-semibold text-slate-900">Eliminar cuenta</h2>
+        <p class="mt-1 text-sm text-slate-500">
+            Elimina tu cuenta y todos sus datos asociados.
+        </p>
+
         <div
-            class="space-y-4 rounded-lg border border-red-100 bg-red-50 p-4 dark:border-red-200/10 dark:bg-red-700/10"
+            class="mt-6 flex flex-col gap-4 rounded-lg bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between"
         >
-            <div class="relative space-y-0.5 text-red-600 dark:text-red-100">
-                <p class="font-medium">Warning</p>
-                <p class="text-sm">
-                    Please proceed with caution, this cannot be undone.
+            <div>
+                <p class="font-semibold text-red-700">Advertencia</p>
+                <p class="text-sm text-red-600">
+                    Procede con cuidado: esta acción no se puede deshacer.
                 </p>
             </div>
+
             <Dialog>
                 <DialogTrigger as-child>
-                    <Button variant="destructive" data-test="delete-user-button"
-                        >Delete account</Button
+                    <Button
+                        variant="destructive"
+                        class="h-10 shrink-0 rounded-md px-5 text-sm font-semibold shadow-none"
+                        data-test="delete-user-button"
+                        >Eliminar cuenta</Button
                     >
                 </DialogTrigger>
-                <DialogContent>
+                <DialogContent class="bg-white text-slate-900 dark:bg-white">
                     <Form
                         v-bind="ProfileController.destroy.form()"
                         reset-on-success
@@ -55,28 +63,27 @@ const passwordInput = useTemplateRef('passwordInput');
                         v-slot="{ errors, processing, reset, clearErrors }"
                     >
                         <DialogHeader class="space-y-3">
-                            <DialogTitle
-                                >Are you sure you want to delete your
-                                account?</DialogTitle
+                            <DialogTitle class="text-slate-900"
+                                >¿Seguro que quieres eliminar tu
+                                cuenta?</DialogTitle
                             >
-                            <DialogDescription>
-                                Once your account is deleted, all of its
-                                resources and data will also be permanently
-                                deleted. Please enter your password to confirm
-                                you would like to permanently delete your
-                                account.
+                            <DialogDescription class="text-slate-500">
+                                Al eliminar tu cuenta se borrarán también todos
+                                sus datos de forma permanente. Escribe tu
+                                contraseña para confirmar.
                             </DialogDescription>
                         </DialogHeader>
 
                         <div class="grid gap-2">
                             <Label for="password" class="sr-only"
-                                >Password</Label
+                                >Contraseña</Label
                             >
                             <PasswordInput
                                 id="password"
                                 name="password"
                                 ref="passwordInput"
-                                placeholder="Password"
+                                placeholder="Contraseña"
+                                :class="inputClasses"
                             />
                             <InputError :message="errors.password" />
                         </div>
@@ -85,6 +92,7 @@ const passwordInput = useTemplateRef('passwordInput');
                             <DialogClose as-child>
                                 <Button
                                     variant="secondary"
+                                    class="h-10 rounded-md px-5 text-sm font-semibold shadow-none"
                                     @click="
                                         () => {
                                             clearErrors();
@@ -92,7 +100,7 @@ const passwordInput = useTemplateRef('passwordInput');
                                         }
                                     "
                                 >
-                                    Cancel
+                                    Cancelar
                                 </Button>
                             </DialogClose>
 
@@ -101,13 +109,14 @@ const passwordInput = useTemplateRef('passwordInput');
                                 variant="destructive"
                                 :disabled="processing"
                                 data-test="confirm-delete-user-button"
+                                class="h-10 rounded-md px-5 text-sm font-semibold shadow-none"
                             >
-                                Delete account
+                                Eliminar cuenta
                             </Button>
                         </DialogFooter>
                     </Form>
                 </DialogContent>
             </Dialog>
         </div>
-    </div>
+    </section>
 </template>

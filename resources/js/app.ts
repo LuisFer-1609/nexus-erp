@@ -21,6 +21,8 @@ void createInertiaApp({
                 return AuthLayout;
             case name.startsWith('admin/'):
                 return AdminLayout;
+            case name === 'settings/Profile':
+                return NexusLayout;
             case name.startsWith('settings/'):
                 return [AppLayout, SettingsLayout];
             default:
