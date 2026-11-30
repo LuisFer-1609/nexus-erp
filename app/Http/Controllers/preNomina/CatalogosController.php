@@ -5,6 +5,7 @@ namespace App\Http\Controllers\preNomina;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\CatalogService;
+use App\Support\ActiveCompany;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -131,8 +132,8 @@ class CatalogosController extends Controller
     private function actor(Request $request): array
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->company_id !== null, 403, 'Tu cuenta no tiene una empresa asignada.');
+        abort_unless($user instanceof User && ActiveCompany::of($user) !== null, 403, 'Tu cuenta no tiene una empresa asignada.');
 
-        return [(int) $user->company_id, (int) $user->id];
+        return [(int) ActiveCompany::of($user), (int) $user->id];
     }
 }

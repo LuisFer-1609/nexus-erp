@@ -20,6 +20,7 @@ use App\Http\Controllers\ia\IaReportController;
 use App\Http\Controllers\ia\WhatsappController;
 use App\Http\Controllers\preNomina\CatalogosController;
 use App\Http\Controllers\preNomina\PreNominaController;
+use App\Http\Controllers\soporte\SoporteController;
 use App\Http\Middleware\EnsureCompanyRole;
 use App\Http\Middleware\EnsureCompanyUser;
 use App\Http\Middleware\EnsurePlatformAdmin;
@@ -28,7 +29,10 @@ use Illuminate\Support\Facades\Route;
 Route::inertia('/', 'Welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('home', fn () => redirect()->route(auth()->user()->is_platform_admin ? 'admin.index' : 'dashboard'))->name('app.home');
+    Route::get('home', fn () => redirect()->route(auth()->user()->is_platform_admin ? 'admin.index' : (auth()->user()->is_support ? 'soporte.index' : 'dashboard')))->name('app.home');
+
+    Route::get('soporte/empresas', [SoporteController::class, 'index'])->name('soporte.index');
+    Route::post('soporte/empresa', [SoporteController::class, 'select'])->name('soporte.seleccionar');
 
     Route::prefix('admin')->name('admin.')->middleware(EnsurePlatformAdmin::class)->group(function () {
         Route::get('/', [PlatformAdminController::class, 'index'])->name('index');

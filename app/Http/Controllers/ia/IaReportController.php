@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AiReport;
 use App\Models\User;
 use App\Services\Ai\Documents\PdfPreview;
+use App\Support\ActiveCompany;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
@@ -60,7 +61,7 @@ class IaReportController extends Controller
     {
         $user = $request->user();
 
-        abort_unless($user instanceof User && $user->company_id !== null && $user->company_id === $report->company_id, 404);
+        abort_unless($user instanceof User && ActiveCompany::of($user) !== null && ActiveCompany::of($user) === $report->company_id, 404);
         abort_unless(Storage::disk('local')->exists($report->path), 404);
     }
 

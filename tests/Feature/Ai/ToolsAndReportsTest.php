@@ -381,3 +381,63 @@ test('una gráfica con una sola categoría se rechaza', function () {
 
     expect($outcome->response['error'] ?? '')->toContain('un solo valor');
 })->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('los catálogos compartidos se consultan y son iguales para todas las empresas', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+    $count = ['agregaciones' => [['funcion' => 'count', 'columna' => '*', 'alias' => 'total']]];
+
+    foreach (['nationalities', 'business_types', 'payroll_frequencies', 'lead_stages'] as $catalog) {
+        $nexus = runTool(1, 'consultar_datos', ['tabla' => $catalog] + $count)->response;
+        $aurora = runTool(auroraCompanyId(), 'consultar_datos', ['tabla' => $catalog] + $count)->response;
+
+        expect($nexus)->not->toHaveKey('error')
+            ->and((int) $nexus['filas'][0][0])->toBeGreaterThan(0)
+            ->and($aurora['filas'])->toBe($nexus['filas']);
+    }
+
+    $listing = runTool(1, 'consultar_datos', ['tabla' => 'business_types', 'limite' => 5])->response;
+    expect($listing)->not->toHaveKey('error')->and($listing['filas'])->not->toBeEmpty();
+
+    $schema = app(ToolboxFactory::class)->make(1, null, 'Tester')->schemaDescription();
+    expect($schema)->toContain('- nationalities [catálogo compartido')
+        ->and($schema)->not->toContain('- auth_users');
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('las tablas internas siguen fuera del alcance del asistente', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+
+    foreach (['auth_users', 'sessions', 'whatsapp_links', 'ai_reports'] as $table) {
+        expect(runTool(1, 'consultar_datos', ['tabla' => $table])->response['error'] ?? '')->toContain('no está disponible');
+    }
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('Nexus reconoce solo los catálogos propios de la empresa por su forma', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+
+    $schema = app(ToolboxFactory::class)->make(1, null, 'Tester')->schemaDescription();
+
+    expect($schema)->toContain('- areas [catálogo de la empresa]', '- positions [catálogo de la empresa]', '- payroll_concepts [catálogo de la empresa]')
+        ->and($schema)->not->toContain('- users [catálogo', '- companies [catálogo', '- employees [catálogo', '- leads [catálogo');
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('un listado sin columnas pedidas omite las de control y la de empresa', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+
+    $columns = runTool(1, 'consultar_datos', ['tabla' => 'areas'])->response['columnas'];
+
+    expect($columns)->toContain('code', 'name')
+        ->not->toContain('company_id', 'created_at', 'updated_at', 'created_user_id');
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('una sección de catálogo en un documento trae todas sus filas', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+    $total = DB::table('nationalities')->count();
+
+    $outcome = runTool(1, 'generar_reporte_pdf', ['titulo' => 'Catálogos', 'secciones' => [
+        ['titulo' => 'Nacionalidades', 'consulta' => ['tabla' => 'nationalities', 'columnas' => ['nationality', 'country']]],
+        ['titulo' => 'Áreas', 'consulta' => ['tabla' => 'areas', 'columnas' => ['company_id', 'code', 'name']], 'encabezados' => ['Empresa', 'Código', 'Nombre']],
+    ]]);
+
+    expect($outcome->response)->not->toHaveKey('error')
+        ->and($outcome->response['secciones'][0]['filas'])->toBe(min($total, 200));
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');

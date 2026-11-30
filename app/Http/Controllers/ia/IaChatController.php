@@ -9,6 +9,7 @@ use App\Services\Ai\Conversations\ConversationService;
 use App\Services\Ai\Exceptions\AiUnavailableException;
 use App\Services\Ai\GeminiKeyPool;
 use App\Services\Ai\NexusAssistant;
+use App\Support\ActiveCompany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -49,7 +50,7 @@ class IaChatController extends Controller
         ]);
 
         $user = $request->user();
-        $companyId = $user instanceof User ? $user->company_id : null;
+        $companyId = ActiveCompany::of($user instanceof User ? $user : null);
 
         if (! $user instanceof User || $companyId === null) {
             return response()->json([

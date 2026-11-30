@@ -42,6 +42,24 @@ describe('invocación con la palabra «Nexus»', () => {
         assert.deepEqual(parseInvocation('Nexus'), { invoked: true, rest: '' });
     });
 
+    it('reconoce el nombre al final, en medio o con una petición, como lo haría una persona', () => {
+        assert.deepEqual(parseInvocation('¿Cuántos leads hay, Nexus?'), { invoked: true, rest: '¿Cuántos leads hay?' });
+        assert.deepEqual(parseInvocation('Dime los leads nexus'), { invoked: true, rest: 'Dime los leads' });
+        assert.deepEqual(parseInvocation('Hazme un PDF de asistencias nexus porfa'), { invoked: true, rest: 'Hazme un PDF de asistencias porfa' });
+        assert.deepEqual(parseInvocation('Oye, Nexus, ¿qué hay de nuevo?'), { invoked: true, rest: '¿qué hay de nuevo?' });
+        assert.deepEqual(parseInvocation('dime nexus cuántos leads hay'), { invoked: true, rest: 'dime cuántos leads hay' });
+        assert.deepEqual(parseInvocation('Ya revisé todo. Nexus, ¿me haces el reporte?'), { invoked: true, rest: 'Ya revisé todo. ¿me haces el reporte?' });
+        assert.deepEqual(parseInvocation('¿Nexus, me ayudas?'), { invoked: true, rest: 'me ayudas?' });
+        assert.deepEqual(parseInvocation('gracias nexus!'), { invoked: true, rest: 'gracias!' });
+    });
+
+    it('no se activa cuando solo hablan de Nexus', () => {
+        assert.equal(parseInvocation('le pregunté a nexus').invoked, false);
+        assert.equal(parseInvocation('estoy usando nexus').invoked, false);
+        assert.equal(parseInvocation('el asistente nexus contesta rápido').invoked, false);
+        assert.equal(parseInvocation('la plataforma nexus.').invoked, false);
+    });
+
     it('no se activa con menciones casuales ni con palabras parecidas', () => {
         assert.equal(parseInvocation('el sistema nexus está lento').invoked, false);
         assert.equal(parseInvocation('NexusERP ya quedó').invoked, false);
