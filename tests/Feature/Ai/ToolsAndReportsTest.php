@@ -2,6 +2,7 @@
 
 use App\Models\AiPendingAction;
 use App\Models\AiReport;
+use App\Models\User;
 use App\Services\Ai\Actions\PendingActionService;
 use App\Services\Ai\Payroll\PreNominaService;
 use App\Services\Ai\Tools\InvalidToolCallException;
@@ -440,4 +441,65 @@ test('una sección de catálogo en un documento trae todas sus filas', function 
 
     expect($outcome->response)->not->toHaveKey('error')
         ->and($outcome->response['secciones'][0]['filas'])->toBe(min($total, 200));
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('las fechas con hora se leen, filtran y agrupan en la hora local de la empresa', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+    config(['nexus_ai.report_timezone' => 'America/Mexico_City']);
+    $user = User::factory()->create(['company_id' => 1]);
+    DB::table('time_checks')->insert([
+        'company_id' => 1, 'user_id' => $user->id, 'is_entry' => 1, 'checked_at' => '2026-11-30 05:24:44',
+        'latitude' => 25.5, 'longitude' => -103.4, 'within_margin' => 1,
+    ]);
+
+    $list = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'columnas' => ['checked_at']])->response;
+    expect($list['filas'])->toBe([['2026-11-29 23:24:44']]);
+
+    $count = ['agregaciones' => [['funcion' => 'count', 'columna' => '*', 'alias' => 'total']]];
+    $sameDay = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'filtros' => [['columna' => 'checked_at', 'operador' => '=', 'valor' => '2026-11-29']]] + $count)->response;
+    $nextDay = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'filtros' => [['columna' => 'checked_at', 'operador' => '=', 'valor' => '2026-11-30']]] + $count)->response;
+    expect((int) $sameDay['filas'][0][0])->toBe(1)->and((int) $nextDay['filas'][0][0])->toBe(0);
+
+    $grouped = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'agrupar_por' => [['columna' => 'checked_at', 'periodo' => 'day']]] + $count)->response;
+    expect($grouped['filas'][0][0])->toBe('2026-11-29');
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('se busca a una persona por su nombre en cualquier tabla y las duraciones llegan convertidas', function (array $filter, array $expected) {
+    $this->seed(NexusAiDemoSeeder::class);
+    $employee = DB::table('employees as e')->join('users as u', 'u.id', '=', 'e.id_user')->where('u.nickname', 'sofia.ramirez')->value('e.id');
+    DB::table('attendances')->update(['worked_seconds' => 0]);
+    foreach ([92, 3, 4806] as $seconds) {
+        DB::table('attendances')->insert(['employee_id' => $employee, 'attendance_date' => '2026-11-30', 'check_in' => '09:00:00', 'worked_seconds' => $seconds, 'status' => 'on_time']);
+    }
+
+    $response = runTool(1, 'consultar_datos', ['tabla' => 'attendances', 'filtros' => [$filter],
+        'agregaciones' => [['funcion' => 'sum', 'columna' => 'worked_seconds', 'alias' => 'trabajado']]])->response;
+
+    expect($response['filas'])->toBe($expected);
+})->with([
+    'nombre completo sin acentos' => [['columna' => 'employee_id', 'operador' => 'etiqueta_contiene', 'valor' => 'sofia ramirez'], [['1 h 21 min 41 s']]],
+    'apellido primero' => [['columna' => 'employee_id', 'operador' => 'etiqueta_contiene', 'valor' => 'RAMÍREZ Sofía'], [['1 h 21 min 41 s']]],
+    'con igual' => [['columna' => 'employee_id', 'operador' => '=', 'valor' => 'Sofia Ramirez'], [['1 h 21 min 41 s']]],
+    'con contiene' => [['columna' => 'employee_id', 'operador' => 'contiene', 'valor' => 'sofía'], [['1 h 21 min 41 s']]],
+    'con lista' => [['columna' => 'employee_id', 'operador' => 'in', 'valores' => ['Sofía Ramírez']], [['1 h 21 min 41 s']]],
+])->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('por nombre tampoco se puede llegar a los datos de otra empresa', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+
+    $response = runTool(auroraCompanyId(), 'consultar_datos', ['tabla' => 'attendances', 'filtros' => [['columna' => 'employee_id', 'operador' => '=', 'valor' => 'Sofía Ramírez']]])->response;
+
+    expect($response['filas'])->toBe([])->and($response['nota'])->toContain('No adivines ids');
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('los estados de asistencia se muestran y se filtran en español', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+    DB::table('attendances')->where('employee_id', DB::table('employees')->value('id'))->update(['status' => 'out_of_shift']);
+    $count = DB::table('attendances as a')->join('employees as e', 'e.id', '=', 'a.employee_id')->join('users as u', 'u.id', '=', 'e.id_user')
+        ->where('u.company_id', 1)->where('a.status', 'out_of_shift')->count();
+
+    foreach ([['operador' => '=', 'valor' => 'fuera de horario'], ['operador' => 'in', 'valores' => ['Fuera de horario', 'Retardo']], ['operador' => '=', 'valor' => 'out_of_shift']] as $filter) {
+        $rows = runTool(1, 'consultar_datos', ['tabla' => 'attendances', 'columnas' => ['status'], 'filtros' => [['columna' => 'status'] + $filter], 'limite' => 200])->response['filas'];
+        expect($count)->toBeGreaterThan(0)->and($rows)->toHaveCount($count)->and($rows[0])->toBe(['Fuera de horario']);
+    }
 })->skip($requiresMysql, 'Requiere MySQL/MariaDB.');

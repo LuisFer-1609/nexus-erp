@@ -14,15 +14,17 @@ import {
     UserCheck,
     X,
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import NexusBadge from '@/components/nexus/NexusBadge.vue';
 import NexusEmptyState from '@/components/nexus/NexusEmptyState.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
+import NexusTime from '@/components/nexus/NexusTime.vue';
 import {
     index as checadasIndex,
     linkEmployee as checadasLinkEmployee,
     store as checadasStore,
 } from '@/routes/checadas';
+import { formatTimeOfDay } from '@/lib/timeOfDay';
 
 type AttendanceMeta = {
     id: number;
@@ -69,6 +71,13 @@ type AvailableEmployee = {
     position: string;
 };
 
+type Account = {
+    id: number;
+    name: string;
+    email: string;
+    employee_id: number | null;
+};
+
 type GeoState = {
     latitude: number;
     longitude: number;
@@ -84,12 +93,16 @@ const props = withDefaults(
         filters: { date: string };
         marginMeters?: number;
         linkedEmployee?: LinkedEmployee | null;
+        canManageLinks?: boolean;
         availableEmployees?: AvailableEmployee[];
+        accounts?: Account[];
     }>(),
     {
         marginMeters: 20,
         linkedEmployee: null,
+        canManageLinks: false,
         availableEmployees: () => [],
+        accounts: () => [],
     },
 );
 
@@ -98,9 +111,15 @@ let clockTimer: ReturnType<typeof setInterval> | null = null;
 
 const locating = ref(false);
 const submitting = ref(false);
-const linking = ref(false);
-const changingLink = ref(false);
-const selectedEmployeeId = ref<number | ''>(props.linkedEmployee?.id ?? '');
+const linking = ref<number | null>(null);
+const linkChoices = reactive<Record<number, number | ''>>(
+    Object.fromEntries(
+        props.accounts.map((account) => [
+            account.id,
+            account.employee_id ?? '',
+        ]),
+    ),
+);
 const geoError = ref('');
 const geo = ref<GeoState | null>(null);
 const selectedDate = ref(props.filters.date || '');
@@ -111,7 +130,7 @@ const formattedTime = computed(() =>
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
-        hour12: false,
+        hourCycle: 'h23',
     }),
 );
 
@@ -234,27 +253,26 @@ const registerCheck = async (): Promise<void> => {
     );
 };
 
-const saveEmployeeLink = (): void => {
-    linking.value = true;
+const saveLink = (account: Account): void => {
+    const choice = linkChoices[account.id] ?? '';
+    linking.value = account.id;
     router.post(
         checadasLinkEmployee.url(),
         {
-            employee_id:
-                selectedEmployeeId.value === ''
-                    ? null
-                    : Number(selectedEmployeeId.value),
+            user_id: account.id,
+            employee_id: choice === '' ? null : Number(choice),
         },
         {
             preserveScroll: true,
-            onSuccess: () => {
-                changingLink.value = false;
-            },
             onFinish: () => {
-                linking.value = false;
+                linking.value = null;
             },
         },
     );
 };
+
+const employeeLabel = (employee: AvailableEmployee): string =>
+    `${employee.code ? `${employee.code} — ` : ''}${employee.name}`;
 
 const applyDateFilter = (): void => {
     router.get(
@@ -324,7 +342,7 @@ onBeforeUnmount(() => {
                     <Link2 v-else class="size-4" aria-hidden="true" />
                 </div>
                 <div class="space-y-0.5 text-xs">
-                    <template v-if="linkedEmployee && !changingLink">
+                    <template v-if="linkedEmployee">
                         <p class="font-semibold text-slate-900">
                             Empleado vinculado: {{ linkedEmployee.name }}
                             <span
@@ -342,71 +360,107 @@ onBeforeUnmount(() => {
                                 {{
                                     linkedEmployee.todaySchedule.is_rest_day
                                         ? 'Descanso'
-                                        : `${linkedEmployee.todaySchedule.start}–${linkedEmployee.todaySchedule.end}`
+                                        : [
+                                              linkedEmployee.todaySchedule
+                                                  .start,
+                                              linkedEmployee.todaySchedule.end,
+                                          ]
+                                              .map((time) =>
+                                                  time
+                                                      ? formatTimeOfDay(time)
+                                                      : '—',
+                                              )
+                                              .join(' a ')
                                 }}
                             </template>
                         </p>
                     </template>
                     <template v-else>
                         <p class="font-semibold text-slate-900">
-                            Vincula tu cuenta a un empleado
+                            Tu cuenta no está vinculada a un empleado
                         </p>
                         <p class="text-slate-500">
-                            Necesario para que tus checadas registren
-                            automáticamente retardos y horas extra en
-                            Asistencias y Nexus IA.
+                            No puedes checar todavía. Pide a Recursos Humanos o
+                            al administrador que vinculen tu cuenta con tu
+                            empleado.
                         </p>
                     </template>
                 </div>
             </div>
+        </section>
 
-            <div
-                v-if="
-                    (!linkedEmployee || changingLink) &&
-                    availableEmployees.length > 0
-                "
-                class="flex flex-wrap items-center gap-2"
-            >
-                <select
-                    v-model="selectedEmployeeId"
-                    aria-label="Seleccionar empleado"
-                    class="h-9 min-w-[220px] rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-[#23c6c8]"
-                >
-                    <option value="">Sin vincular</option>
-                    <option
-                        v-for="emp in availableEmployees"
-                        :key="emp.id"
-                        :value="emp.id"
-                    >
-                        {{ emp.code ? `${emp.code} — ` : '' }}{{ emp.name }}
-                    </option>
-                </select>
-                <button
-                    type="button"
-                    :disabled="linking"
-                    class="h-9 rounded-lg bg-[#0a161e] px-3 text-xs font-semibold text-white hover:bg-[#162732] disabled:opacity-50"
-                    @click="saveEmployeeLink"
-                >
-                    {{ linking ? 'Guardando...' : 'Guardar vínculo' }}
-                </button>
-                <button
-                    v-if="linkedEmployee && changingLink"
-                    type="button"
-                    class="h-9 rounded-lg px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                    @click="changingLink = false"
-                >
-                    Cancelar
-                </button>
+        <!-- Vínculo de cuentas con empleados: solo Administrador o Recursos Humanos -->
+        <section
+            v-if="canManageLinks"
+            class="space-y-3 rounded-[12px] border border-slate-200/90 bg-white px-5 py-4"
+        >
+            <div>
+                <p class="text-sm font-semibold text-slate-900">
+                    Vincular cuentas con empleados
+                </p>
+                <p class="text-xs text-slate-500">
+                    Solo las cuentas vinculadas pueden checar. Sus checadas se
+                    registran en Asistencias con retardos y horas extra.
+                </p>
             </div>
-
-            <button
-                v-else-if="linkedEmployee && availableEmployees.length > 0"
-                type="button"
-                class="h-9 shrink-0 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                @click="changingLink = true"
+            <p v-if="accounts.length === 0" class="text-xs text-slate-500">
+                No hay cuentas en tu empresa.
+            </p>
+            <p
+                v-else-if="availableEmployees.length === 0"
+                class="text-xs text-slate-500"
             >
-                Cambiar empleado
-            </button>
+                Aún no hay empleados activos. Dalos de alta en Pre-nómina →
+                Empleados.
+            </p>
+            <ul v-else class="divide-y divide-slate-100">
+                <li
+                    v-for="account in accounts"
+                    :key="account.id"
+                    class="flex flex-wrap items-center justify-between gap-3 py-2.5"
+                >
+                    <div class="min-w-0">
+                        <p class="truncate text-sm font-medium text-slate-900">
+                            {{ account.name }}
+                        </p>
+                        <p class="truncate text-xs text-slate-500">
+                            {{ account.email }}
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select
+                            v-model="linkChoices[account.id]"
+                            :aria-label="`Empleado de ${account.name}`"
+                            class="h-9 min-w-[220px] rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-[#23c6c8]"
+                        >
+                            <option value="">Sin vincular</option>
+                            <option
+                                v-for="emp in availableEmployees"
+                                :key="emp.id"
+                                :value="emp.id"
+                            >
+                                {{ employeeLabel(emp) }}
+                            </option>
+                        </select>
+                        <button
+                            type="button"
+                            :disabled="
+                                linking !== null ||
+                                (linkChoices[account.id] ?? '') ===
+                                    (account.employee_id ?? '')
+                            "
+                            class="h-9 rounded-lg bg-[#0a161e] px-3 text-xs font-semibold text-white hover:bg-[#162732] disabled:opacity-40"
+                            @click="saveLink(account)"
+                        >
+                            {{
+                                linking === account.id
+                                    ? 'Guardando...'
+                                    : 'Guardar'
+                            }}
+                        </button>
+                    </div>
+                </li>
+            </ul>
         </section>
 
         <!-- Tarjeta principal de checada + ubicación actual -->
@@ -424,7 +478,7 @@ onBeforeUnmount(() => {
                         <p
                             class="mt-1 text-[32px] font-semibold tracking-tight text-slate-900 tabular-nums"
                         >
-                            {{ formattedTime }}
+                            <NexusTime :time="formattedTime" />
                         </p>
                         <p class="mt-0.5 text-xs text-slate-500 capitalize">
                             {{ formattedDate }}
@@ -449,8 +503,9 @@ onBeforeUnmount(() => {
                         <strong class="font-semibold text-slate-900">{{
                             lastCheck.type_label
                         }}</strong>
-                        el {{ lastCheck.date }} a las {{ lastCheck.time }}. Al
-                        checar ahora se registrará automáticamente como
+                        el {{ lastCheck.date }} a las
+                        {{ formatTimeOfDay(lastCheck.time) }}. Al checar ahora
+                        se registrará automáticamente como
                         <strong class="font-semibold text-slate-900">{{
                             nextIsEntry ? 'Entrada' : 'Salida'
                         }}</strong
@@ -468,7 +523,7 @@ onBeforeUnmount(() => {
                 <div class="flex flex-wrap items-center gap-3">
                     <button
                         type="button"
-                        :disabled="locating || submitting"
+                        :disabled="locating || submitting || !linkedEmployee"
                         class="inline-flex h-11 items-center gap-2 rounded-lg px-5 text-xs font-semibold text-white shadow-sm transition focus-visible:outline-2 focus-visible:outline-[#23c6c8] disabled:cursor-not-allowed disabled:opacity-60"
                         :class="
                             nextIsEntry
@@ -485,13 +540,15 @@ onBeforeUnmount(() => {
                         <LogOut v-else class="size-4" aria-hidden="true" />
                         <span>
                             {{
-                                locating
-                                    ? 'Obteniendo ubicación exacta...'
-                                    : submitting
-                                      ? 'Registrando checada...'
-                                      : nextIsEntry
-                                        ? 'Checar entrada'
-                                        : 'Checar salida'
+                                !linkedEmployee
+                                    ? 'Sin empleado vinculado'
+                                    : locating
+                                      ? 'Obteniendo ubicación exacta...'
+                                      : submitting
+                                        ? 'Registrando checada...'
+                                        : nextIsEntry
+                                          ? 'Checar entrada'
+                                          : 'Checar salida'
                             }}
                         </span>
                     </button>
@@ -720,7 +777,7 @@ onBeforeUnmount(() => {
                                         class="size-3.5 text-slate-400"
                                         aria-hidden="true"
                                     />
-                                    {{ row.time }}
+                                    <NexusTime :time="row.time" />
                                 </span>
                             </td>
                             <td class="px-4 py-3.5 text-xs">
@@ -748,7 +805,11 @@ onBeforeUnmount(() => {
                                         v-else
                                         :label="row.attendance.status_label"
                                         :tone="
-                                            row.attendance.status === 'late'
+                                            [
+                                                'late',
+                                                'early_leave',
+                                                'out_of_shift',
+                                            ].includes(row.attendance.status)
                                                 ? 'amber'
                                                 : row.attendance.status ===
                                                     'day_off'
@@ -838,7 +899,7 @@ onBeforeUnmount(() => {
                                     class="text-xs font-medium text-slate-500 tabular-nums"
                                 >
                                     {{ selectedCheck.date }} ·
-                                    {{ selectedCheck.time }}
+                                    {{ formatTimeOfDay(selectedCheck.time) }}
                                 </span>
                             </div>
                             <h3 class="text-base font-semibold text-slate-900">

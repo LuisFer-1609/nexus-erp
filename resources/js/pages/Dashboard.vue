@@ -7,6 +7,7 @@ import NexusEmptyState from '@/components/nexus/NexusEmptyState.vue';
 import NexusKpiCard from '@/components/nexus/NexusKpiCard.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
 import { index as checadasIndex } from '@/routes/checadas';
+import { formatTimeOfDay } from '@/lib/timeOfDay';
 
 type Account = { id: string; name: string; linked: boolean; currency: string };
 type Campaign = {
@@ -46,6 +47,7 @@ const props = withDefaults(
         leadStats: LeadStats | null;
         timeCheckShortcut?: {
             nextIsEntry: boolean;
+            linked?: boolean;
             lastCheck: LastCheck | null;
         };
     }>(),
@@ -218,7 +220,15 @@ onMounted(async () => {
                     />
                 </div>
                 <p
-                    v-if="timeCheckShortcut.lastCheck"
+                    v-if="timeCheckShortcut.linked === false"
+                    class="text-xs text-amber-700"
+                >
+                    Tu cuenta no está vinculada a un empleado. Pide a Recursos
+                    Humanos o al administrador que la vinculen para poder
+                    checar.
+                </p>
+                <p
+                    v-else-if="timeCheckShortcut.lastCheck"
                     class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
                 >
                     <span>
@@ -227,7 +237,11 @@ onMounted(async () => {
                             timeCheckShortcut.lastCheck.type_label
                         }}</strong>
                         el {{ timeCheckShortcut.lastCheck.date }} a las
-                        {{ timeCheckShortcut.lastCheck.time.slice(0, 5) }}
+                        {{
+                            formatTimeOfDay(
+                                timeCheckShortcut.lastCheck.time.slice(0, 5),
+                            )
+                        }}
                     </span>
                     <span class="inline-flex items-center gap-1 text-slate-400">
                         ·

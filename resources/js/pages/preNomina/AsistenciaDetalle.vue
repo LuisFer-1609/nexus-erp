@@ -2,6 +2,10 @@
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Check, Save } from '@lucide/vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
+import NexusTime from '@/components/nexus/NexusTime.vue';
+import { formatMinutes, formatSeconds } from '@/lib/attendance';
+import type { AttendanceStatus } from '@/lib/attendance';
+import { isNextDay } from '@/lib/timeOfDay';
 
 type AttendanceDetail = {
     id: number;
@@ -12,7 +16,9 @@ type AttendanceDetail = {
     checkOut: string | null;
     delayMinutes: number;
     overtimeMinutes: number;
-    status: 'on_time' | 'late' | 'absent' | 'day_off';
+    earlyLeaveMinutes: number;
+    workedSeconds: number;
+    status: AttendanceStatus;
     isManual: boolean;
     scheduleStart: string | null;
     scheduleEnd: string | null;
@@ -24,12 +30,6 @@ const form = useForm({
     check_in: props.attendance.checkIn ?? '',
     check_out: props.attendance.checkOut ?? '',
 });
-const statusLabels: Record<AttendanceDetail['status'], string> = {
-    on_time: 'A tiempo',
-    late: 'Retardo',
-    absent: 'Falta',
-    day_off: 'Descanso',
-};
 
 const save = (): void => {
     form.put(`/pre-nomina/asistencias/${props.attendance.id}`, {
@@ -76,7 +76,7 @@ const save = (): void => {
                 </div>
                 <span
                     class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
-                    >{{ statusLabels[attendance.status] }}</span
+                    >{{ attendance.status }}</span
                 >
             </div>
             <div class="mt-5 grid gap-4 sm:grid-cols-2">
@@ -87,11 +87,21 @@ const save = (): void => {
                         Horario esperado
                     </p>
                     <p class="mt-2 text-xl font-semibold text-slate-900">
-                        {{
-                            attendance.isDayOff
-                                ? 'Día de descanso'
-                                : `${attendance.scheduleStart ?? '—'} — ${attendance.scheduleEnd ?? '—'}`
-                        }}
+                        <template v-if="attendance.isDayOff"
+                            >Día de descanso</template
+                        >
+                        <span v-else class="inline-flex items-start gap-3"
+                            ><NexusTime :time="attendance.scheduleStart" /><span
+                                >a</span
+                            ><NexusTime
+                                :time="attendance.scheduleEnd"
+                                :next-day="
+                                    isNextDay(
+                                        attendance.scheduleStart,
+                                        attendance.scheduleEnd,
+                                    )
+                                "
+                        /></span>
                     </p>
                 </div>
                 <div class="rounded-lg bg-slate-50 p-4">
@@ -102,9 +112,21 @@ const save = (): void => {
                     </p>
                     <p class="mt-2 text-sm text-slate-700">
                         Retardo:
-                        <strong>{{ attendance.delayMinutes }} min</strong> ·
-                        Extra:
-                        <strong>{{ attendance.overtimeMinutes }} min</strong>
+                        <strong>{{
+                            formatMinutes(attendance.delayMinutes)
+                        }}</strong>
+                        · Extra:
+                        <strong>{{
+                            formatMinutes(attendance.overtimeMinutes)
+                        }}</strong>
+                        · Salida anticipada:
+                        <strong>{{
+                            formatMinutes(attendance.earlyLeaveMinutes)
+                        }}</strong>
+                        · Trabajado:
+                        <strong>{{
+                            formatSeconds(attendance.workedSeconds)
+                        }}</strong>
                     </p>
                 </div>
             </div>
@@ -123,6 +145,10 @@ const save = (): void => {
                             v-model="form.check_in"
                             type="time"
                             class="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-700 outline-none focus:border-[#23c6c8]"
+                        /><NexusTime
+                            v-if="form.check_in"
+                            class="mt-2 text-xs text-slate-700 normal-case"
+                            :time="form.check_in"
                         /><span
                             v-if="form.errors.check_in"
                             class="mt-1 block text-xs text-rose-600"
@@ -135,6 +161,11 @@ const save = (): void => {
                             v-model="form.check_out"
                             type="time"
                             class="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-700 outline-none focus:border-[#23c6c8]"
+                        /><NexusTime
+                            v-if="form.check_out"
+                            class="mt-2 text-xs text-slate-700 normal-case"
+                            :time="form.check_out"
+                            :next-day="isNextDay(form.check_in, form.check_out)"
                         /><span
                             v-if="form.errors.check_out"
                             class="mt-1 block text-xs text-rose-600"
@@ -164,7 +195,10 @@ const save = (): void => {
                 Reglas del registro
             </h3>
             <ul class="mt-3 space-y-2 text-xs leading-5 text-slate-600">
-                <li>La salida debe ser posterior a la entrada.</li>
+                <li>
+                    Si la salida es menor que la entrada, se toma como del día
+                    siguiente.
+                </li>
                 <li>El retardo se compara contra la entrada esperada.</li>
                 <li>Las horas extra se comparan contra la salida esperada.</li>
                 <li>Esta corrección queda marcada como manual.</li>

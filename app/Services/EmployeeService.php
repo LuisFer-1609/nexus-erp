@@ -110,8 +110,8 @@ class EmployeeService
             : Attendance::query()
                 ->whereIn(Attendance::EMPLOYEE_ID, $employeeIds)
                 ->selectRaw("employee_id,
-                    count(*) as total,
-                    sum(case when status in ('on_time', 'presente', 'late', 'retardo') then 1 else 0 end) as attended,
+                    count(distinct attendance_date) as total,
+                    count(distinct case when status in ('on_time', 'presente', 'late', 'retardo', 'early_leave') then attendance_date end) as attended,
                     sum(case when status in ('late', 'retardo') then 1 else 0 end) as delays,
                     sum(case when status in ('absent', 'falta') then 1 else 0 end) as absences")
                 ->groupBy(Attendance::EMPLOYEE_ID)

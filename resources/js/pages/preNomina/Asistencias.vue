@@ -13,6 +13,14 @@ import {
 import { computed, onMounted, ref, watch } from 'vue';
 import NexusBadge from '@/components/nexus/NexusBadge.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
+import NexusTime from '@/components/nexus/NexusTime.vue';
+import {
+    attendanceTones,
+    formatMinutes,
+    formatSeconds,
+} from '@/lib/attendance';
+import type { AttendanceStatus } from '@/lib/attendance';
+import { isNextDay } from '@/lib/timeOfDay';
 
 type DayKey =
     | 'lunes'
@@ -22,10 +30,10 @@ type DayKey =
     | 'viernes'
     | 'sábado'
     | 'domingo';
-type AttendanceStatus = 'A tiempo' | 'Retardo' | 'Falta' | 'Descanso';
 type Schedule = { enabled: boolean; start: string; end: string };
 type Attendance = {
     id: number;
+    employee_id: number;
     employee: string;
     date: string;
     checkIn: string | null;
@@ -34,6 +42,8 @@ type Attendance = {
     scheduleEnd: string;
     delayMinutes: number;
     overtimeMinutes: number;
+    earlyLeaveMinutes: number;
+    workedSeconds: number;
     status: AttendanceStatus;
 };
 type WorkSchedule = {
@@ -117,35 +127,45 @@ const filteredAttendance = computed(() =>
             row.status === statusFilter.value,
     ),
 );
+const countEmployees = (matches: (row: Attendance) => boolean): number =>
+    new Set(
+        filteredAttendance.value.filter(matches).map((row) => row.employee_id),
+    ).size;
 const summary = computed(() => ({
-    present: filteredAttendance.value.filter((row) => row.status !== 'Falta')
-        .length,
-    delays: filteredAttendance.value.filter((row) => row.delayMinutes > 0)
-        .length,
-    overtime: filteredAttendance.value.filter((row) => row.overtimeMinutes > 0)
-        .length,
-    absences: filteredAttendance.value.filter((row) => row.status === 'Falta')
-        .length,
+    present: countEmployees((row) => row.status !== 'Falta'),
+    delays: countEmployees((row) => row.delayMinutes > 0),
+    overtime: countEmployees((row) => row.overtimeMinutes > 0),
+    absences: countEmployees((row) => row.status === 'Falta'),
 }));
 const minutesBetween = (from: string, to: string): number => {
     const [fh, fm] = from.split(':').map(Number);
     const [th, tm] = to.split(':').map(Number);
     return th * 60 + tm - (fh * 60 + fm);
 };
-const formatMinutes = (minutes: number): string =>
-    minutes > 0 ? `${minutes} min` : '—';
-const statusTones: Record<
-    AttendanceStatus,
-    'green' | 'amber' | 'red' | 'slate'
-> = {
-    'A tiempo': 'green',
-    Retardo: 'amber',
-    Falta: 'red',
-    Descanso: 'slate',
+/** Registros del día por empleado, el más reciente primero: cada entrada con su salida es uno. */
+const dayRecords = computed(() => {
+    const groups = new Map<number, Attendance[]>();
+    for (const row of attendance.value) {
+        groups.set(row.employee_id, [
+            ...(groups.get(row.employee_id) ?? []),
+            row,
+        ]);
+    }
+    return groups;
+});
+const dayPosition = (row: Attendance): string | null => {
+    const records = dayRecords.value.get(row.employee_id) ?? [];
+    return records.length > 1
+        ? `Registro ${records.length - records.indexOf(row)} de ${records.length}`
+        : null;
 };
-const statusTone = (
-    status: AttendanceStatus,
-): 'green' | 'amber' | 'red' | 'slate' => statusTones[status];
+const isLastOfDay = (row: Attendance): boolean =>
+    dayRecords.value.get(row.employee_id)?.[0] === row;
+const dayTotal = (row: Attendance): number =>
+    (dayRecords.value.get(row.employee_id) ?? []).reduce(
+        (total, record) => total + record.workedSeconds,
+        0,
+    );
 const openEditor = (row: Attendance): void => {
     router.visit(`/pre-nomina/asistencias/${row.id}`);
 };
@@ -387,6 +407,8 @@ watch(
                             <option>Todos los estados</option>
                             <option>A tiempo</option>
                             <option>Retardo</option>
+                            <option>Salida anticipada</option>
+                            <option>Fuera de horario</option>
                             <option>Falta</option>
                             <option>Descanso</option>
                         </select></label
@@ -394,7 +416,7 @@ watch(
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full min-w-[850px] text-left text-xs">
+                <table class="w-full min-w-[1180px] text-left text-xs">
                     <thead
                         class="bg-slate-50 text-[10px] tracking-wide text-slate-500 uppercase"
                     >
@@ -408,6 +430,10 @@ watch(
                             </th>
                             <th class="px-4 py-3 font-semibold">Salida real</th>
                             <th class="px-4 py-3 font-semibold">Retardo</th>
+                            <th class="px-4 py-3 font-semibold">
+                                Salida anticipada
+                            </th>
+                            <th class="px-4 py-3 font-semibold">Trabajado</th>
                             <th class="px-4 py-3 font-semibold">Horas extra</th>
                             <th class="px-4 py-3 font-semibold">Estado</th>
                             <th class="px-4 py-3"></th>
@@ -421,18 +447,48 @@ watch(
                         >
                             <td class="px-4 py-3 font-semibold text-slate-800">
                                 {{ row.employee }}
+                                <span
+                                    v-if="dayPosition(row)"
+                                    class="block text-[10px] font-normal text-slate-500"
+                                    >{{ dayPosition(row) }}</span
+                                >
                             </td>
                             <td class="px-4 py-3 text-slate-500">
-                                {{ row.scheduleStart }} — {{ row.scheduleEnd }}
+                                <span class="inline-flex items-start gap-2">
+                                    <NexusTime :time="row.scheduleStart" />
+                                    <template v-if="row.scheduleStart">
+                                        <span>a</span>
+                                        <NexusTime
+                                            :time="row.scheduleEnd"
+                                            :next-day="
+                                                isNextDay(
+                                                    row.scheduleStart,
+                                                    row.scheduleEnd,
+                                                )
+                                            "
+                                        />
+                                    </template>
+                                </span>
                             </td>
                             <td class="px-4 py-3 font-medium text-slate-700">
-                                {{ row.checkIn || '—' }}
+                                <NexusTime :time="row.checkIn" />
                             </td>
                             <td class="px-4 py-3 font-medium text-slate-700">
-                                {{ row.checkOut || '—' }}
+                                <span
+                                    v-if="row.checkIn && !row.checkOut"
+                                    class="whitespace-nowrap text-slate-500"
+                                    >Sin salida aún</span
+                                >
+                                <NexusTime
+                                    v-else
+                                    :time="row.checkOut"
+                                    :next-day="
+                                        isNextDay(row.checkIn, row.checkOut)
+                                    "
+                                />
                             </td>
                             <td
-                                class="px-4 py-3"
+                                class="px-4 py-3 whitespace-nowrap"
                                 :class="
                                     row.delayMinutes
                                         ? 'font-semibold text-amber-700'
@@ -442,7 +498,26 @@ watch(
                                 {{ formatMinutes(row.delayMinutes) }}
                             </td>
                             <td
-                                class="px-4 py-3"
+                                class="px-4 py-3 whitespace-nowrap"
+                                :class="
+                                    row.earlyLeaveMinutes
+                                        ? 'font-semibold text-amber-700'
+                                        : 'text-slate-400'
+                                "
+                            >
+                                {{ formatMinutes(row.earlyLeaveMinutes) }}
+                            </td>
+                            <td class="px-4 py-3 font-medium text-slate-700">
+                                {{ formatSeconds(row.workedSeconds) }}
+                                <span
+                                    v-if="dayPosition(row) && isLastOfDay(row)"
+                                    class="mt-1 block text-[10px] font-semibold whitespace-nowrap text-[#0e7f82]"
+                                    >Total del día:
+                                    {{ formatSeconds(dayTotal(row)) }}</span
+                                >
+                            </td>
+                            <td
+                                class="px-4 py-3 whitespace-nowrap"
                                 :class="
                                     row.overtimeMinutes
                                         ? 'font-semibold text-blue-700'
@@ -454,7 +529,7 @@ watch(
                             <td class="px-4 py-3">
                                 <NexusBadge
                                     :label="row.status"
-                                    :tone="statusTone(row.status)"
+                                    :tone="attendanceTones[row.status]"
                                 />
                             </td>
                             <td class="px-4 py-3 text-right">
@@ -469,7 +544,7 @@ watch(
                         </tr>
                         <tr v-if="!filteredAttendance.length">
                             <td
-                                colspan="8"
+                                colspan="10"
                                 class="px-4 py-12 text-center text-sm text-slate-500"
                             >
                                 No hay registros para los filtros seleccionados.
@@ -557,11 +632,13 @@ watch(
                             Entrada esperada
                         </p>
                         <p class="mt-1 text-sm font-medium text-slate-700">
-                            {{
-                                selectedEmployeeSchedules
-                                    .get(index + 1)
-                                    ?.start_time?.slice(0, 5) || '—'
-                            }}
+                            <NexusTime
+                                :time="
+                                    selectedEmployeeSchedules
+                                        .get(index + 1)
+                                        ?.start_time?.slice(0, 5)
+                                "
+                            />
                         </p>
                     </div>
                     <div>
@@ -571,11 +648,13 @@ watch(
                             Salida esperada
                         </p>
                         <p class="mt-1 text-sm font-medium text-slate-700">
-                            {{
-                                selectedEmployeeSchedules
-                                    .get(index + 1)
-                                    ?.end_time?.slice(0, 5) || '—'
-                            }}
+                            <NexusTime
+                                :time="
+                                    selectedEmployeeSchedules
+                                        .get(index + 1)
+                                        ?.end_time?.slice(0, 5)
+                                "
+                            />
                         </p>
                     </div>
                 </div>

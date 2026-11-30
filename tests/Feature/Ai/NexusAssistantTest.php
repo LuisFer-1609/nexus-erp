@@ -165,8 +165,8 @@ test('si el modelo insiste en pedir herramientas la conversación termina en el 
     $result = app(NexusAssistant::class)->ask(1, 'pregunta infinita');
 
     expect($result->answer)->toBe(NexusAssistant::NO_INFO);
-    Http::assertSentCount(5);
-    expect(Http::recorded()[4][0]['toolConfig']['functionCallingConfig']['mode'])->toBe('NONE');
+    Http::assertSentCount(8);
+    expect(Http::recorded()[7][0]['toolConfig']['functionCallingConfig']['mode'])->toBe('NONE');
 });
 
 test('los documentos adjuntos viajan al modelo y no obligan a usar una herramienta', function () {
@@ -296,4 +296,16 @@ test('una gráfica escrita dentro de la consulta se respeta y no se pierde', fun
 
     expect(Toolbox::chartSpec($section))->toBe(['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1])
         ->and(Toolbox::chartSpec(['titulo' => 'B', 'consulta' => ['tabla' => 'leads']]))->toBeNull();
+});
+
+test('las asistencias indexadas no se usan para contestar: se consultan en vivo', function () {
+    $this->mock(Retriever::class)->shouldReceive('retrieve')->once()->andReturn([fakeChunk('DATO-VIEJO', 'attendances'), fakeChunk('DATO-VIEJO', 'time_checks')]);
+    fakeToolbox();
+    Http::fake(['generativelanguage.googleapis.com/*' => Http::sequence()->push(modelCall('consultar_datos', ['tabla' => 'attendances']))->push(modelText('Listo.'))]);
+
+    app(NexusAssistant::class)->ask(1, '¿A qué hora entró Jorge?');
+
+    $first = Http::recorded()[0][0]->data();
+    expect(json_encode($first['contents']))->not->toContain('DATO-VIEJO')
+        ->and($first['toolConfig']['functionCallingConfig']['mode'])->toBe('ANY');
 });

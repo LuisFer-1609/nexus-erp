@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai\Documents;
 
+use App\Services\Ai\LocalTime;
 use App\Services\Ai\Schema\TableDefinition;
 use Generator;
 use Illuminate\Database\Query\Builder;
@@ -27,6 +28,10 @@ final class TenantRowReader
         }
 
         $last = null;
+        $dateTimes = array_values(array_map(
+            static fn ($c): string => $c->name,
+            array_filter($table->columns, static fn ($c): bool => $c->isDateTime()),
+        ));
 
         do {
             $query = $this->baseQuery($table, $companyId);
@@ -39,6 +44,11 @@ final class TenantRowReader
             foreach ($rows as $row) {
                 $values = (array) $row;
                 $last = $values[$primary];
+
+                // Para la búsqueda, las fechas con hora se guardan en hora local, como las ve el usuario.
+                foreach ($dateTimes as $name) {
+                    $values[$name] = LocalTime::fromUtc($values[$name] ?? null);
+                }
 
                 yield $values;
             }
