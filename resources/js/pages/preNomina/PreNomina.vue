@@ -535,7 +535,7 @@ onMounted(() => {
         <!-- Page Header con Badge de IA y Estatus -->
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <NexusPageHeader
-                category="Recursos Humanos / Nómina"
+                eyebrow="Recursos Humanos / Nómina"
                 title="Pre-nómina"
                 description="Cálculo integral de percepciones, deducciones de ley (ISR, IMSS) e incidencias bancarias."
             />
@@ -648,9 +648,10 @@ onMounted(() => {
                 </div>
 
                 <div v-if="currentPeriodMeta" class="self-end pb-1.5 flex items-center gap-2">
-                    <NexusBadge :tone="currentPeriodMeta.tone">
-                        {{ currentPeriodMeta.status }}
-                    </NexusBadge>
+                    <NexusBadge
+                        :label="currentPeriodMeta.status"
+                        :tone="currentPeriodMeta.tone"
+                    />
                     <span v-if="currentPeriodMeta.frequency" class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
                         {{ currentPeriodMeta.frequency }}<template v-if="currentPeriodMeta.expectedDays"> · {{ currentPeriodMeta.expectedDays }} días</template>
                     </span>
@@ -949,9 +950,10 @@ onMounted(() => {
                                         </td>
                                         <td class="px-3 py-3.5 text-center">
                                             <ElTooltip :content="row.status === 'Revisar' ? 'Tiene retardos o faltas que requieren validación' : 'Asistencias y montos correctos'" placement="top">
-                                                <NexusBadge :tone="row.tone">
-                                                    {{ row.status }}
-                                                </NexusBadge>
+                                                <NexusBadge
+                                                    :label="row.status"
+                                                    :tone="row.tone"
+                                                />
                                             </ElTooltip>
                                         </td>
                                         <td class="py-3.5 pl-3 pr-6 text-right" @click.stop>

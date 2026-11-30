@@ -57,6 +57,8 @@ class PreNominaService
 
     /**
      * Obtiene los períodos y el desglose de pre-nómina EXCLUSIVAMENTE desde la base de datos.
+     *
+     * @return array<string, mixed>
      */
     public function getPayrollData(int $companyId, ?string $periodId = null, ?string $frequency = null): array
     {
@@ -252,6 +254,8 @@ class PreNominaService
 
     /**
      * Guarda un ajuste manual por concepto persistiendo en la tabla payrolls y payroll_details.
+     *
+     * @param  array<string, mixed>  $data
      */
     public function saveAdjustment(int $companyId, int $payrollId, array $data): bool
     {
@@ -305,7 +309,7 @@ class PreNominaService
                     ?? PayrollConcept::query()->whereNull(PayrollConcept::DELETED_AT)->first();
 
                 if ($firstConcept !== null) {
-                    $detail = new PayrollDetail();
+                    $detail = new PayrollDetail;
                     $detail->forceFill([
                         PayrollDetail::PAYROLL_ID => $payrollId,
                         PayrollDetail::PAYROLL_CONCEPT_ID => (int) $firstConcept->getAttribute(PayrollConcept::ID),
@@ -505,11 +509,17 @@ class PreNominaService
                 ->whereNull(Employee::DELETED_AT)
                 ->first();
 
-            if ($employee === null || $employee->user === null) {
+            if ($employee === null) {
                 return;
             }
 
-            $companyId = (int) $employee->user->getAttribute(NexusUser::COMPANY_ID);
+            /** @var NexusUser|null $erpUser */
+            $erpUser = $employee->getRelationValue('user');
+            if ($erpUser === null) {
+                return;
+            }
+
+            $companyId = (int) $erpUser->getAttribute(NexusUser::COMPANY_ID);
             $freqId = (int) $employee->getAttribute(Employee::PAYROLL_FREQUENCY_ID);
             $cleanDate = $this->normalizeDateString($date);
             if ($companyId <= 0 || $cleanDate === '') {
@@ -578,11 +588,10 @@ class PreNominaService
 
             // Solo empleados activos de esta empresa y frecuencia pertenecen a este período
             $activeFrequencyEmployees = $this->activeEmployeesForFrequency($companyId, $freqId);
-            $allEmployeeIds = $activeFrequencyEmployees
-                ->pluck(Employee::ID)
-                ->map(fn ($id): int => (int) $id)
-                ->values()
-                ->all();
+            $allEmployeeIds = array_values(array_map(
+                static fn ($id): int => (int) $id,
+                $activeFrequencyEmployees->pluck(Employee::ID)->all(),
+            ));
 
             $metricsMap = $this->collectAttendanceMetrics($allEmployeeIds, $startDate, $endDate);
 
@@ -614,6 +623,7 @@ class PreNominaService
      * Crea un nuevo período de pre-nómina (o actualiza uno existente abierto con misma frecuencia y fecha inicio)
      * y devuelve el resultado detallado (creado, actualizado, cerrado o error).
      *
+     * @param  array<string, mixed>  $data
      * @return array{periodId: ?int, status: 'created'|'updated'|'closed'|'error', employeeCount: int, frequencyName: string}
      */
     public function createPeriodDetailed(int $companyId, array $data): array
@@ -673,7 +683,7 @@ class PreNominaService
                 $period = $existingPeriod;
                 $resultStatus = 'updated';
             } else {
-                $period = new PayrollPeriod();
+                $period = new PayrollPeriod;
                 $period->forceFill([
                     PayrollPeriod::COMPANY_ID => $companyId,
                     PayrollPeriod::PAYROLL_FREQUENCY_ID => $frequencyId,
@@ -689,7 +699,10 @@ class PreNominaService
 
             // Solo empleados activos de la empresa que pertenezcan a esta periodicidad (Semanal, Quincenal, Mensual, 12 días, etc.)
             $activeEmployees = $this->activeEmployeesForFrequency($companyId, $frequencyId);
-            $employeeIds = $activeEmployees->pluck(Employee::ID)->map(fn ($id): int => (int) $id)->values()->all();
+            $employeeIds = array_values(array_map(
+                static fn ($id): int => (int) $id,
+                $activeEmployees->pluck(Employee::ID)->all(),
+            ));
 
             // Si era un período existente abierto, limpiar filas de empleados que ya no pertenecen a esta frecuencia
             $orphanIds = Payroll::query()
@@ -727,6 +740,8 @@ class PreNominaService
 
     /**
      * Crea un nuevo período de pre-nómina en la base de datos y devuelve su ID.
+     *
+     * @param  array<string, mixed>  $data
      */
     public function createPeriod(int $companyId, array $data): ?int
     {
@@ -757,6 +772,7 @@ class PreNominaService
      * y enriqueciendo cada colaborador con las métricas reales del checador.
      *
      * @param  array<int, string>  $frequencyMap
+     * @return list<array<string, mixed>>
      */
     private function buildPayrollRows(int $companyId, PayrollPeriod $period, int $expectedDays, array $frequencyMap): array
     {
@@ -786,8 +802,14 @@ class PreNominaService
             return [];
         }
 
-        $empIds = $payrolls->pluck(Payroll::EMPLOYEE_ID)->map(fn ($id): int => (int) $id)->unique()->values()->all();
-        $payrollIds = $payrolls->pluck(Payroll::ID)->map(fn ($id): int => (int) $id)->all();
+        $empIds = array_values(array_unique(array_map(
+            static fn ($id): int => (int) $id,
+            $payrolls->pluck(Payroll::EMPLOYEE_ID)->all(),
+        )));
+        $payrollIds = array_values(array_map(
+            static fn ($id): int => (int) $id,
+            $payrolls->pluck(Payroll::ID)->all(),
+        ));
         $metricsMap = $this->collectAttendanceMetrics($empIds, $startDate, $endDate);
 
         // Última nota de ajuste manual guardada en payroll_details por cada registro de nómina
@@ -811,7 +833,7 @@ class PreNominaService
                 continue;
             }
 
-            $userName = $emp->user ? trim(($emp->user->name ?? '').' '.($emp->user->last_name ?? '')) : '';
+            $userName = trim(($emp->user->name ?? '').' '.($emp->user->last_name ?? ''));
             $fullName = $userName !== '' ? $userName : 'Empleado #'.$empId;
 
             $areaId = (int) $emp->getAttribute(Employee::AREA_ID);
@@ -938,7 +960,7 @@ class PreNominaService
             ->first();
 
         if ($payroll === null) {
-            $payroll = new Payroll();
+            $payroll = new Payroll;
             $payroll->forceFill([
                 Payroll::PAYROLL_PERIOD_ID => $periodId,
                 Payroll::EMPLOYEE_ID => $employeeId,
@@ -1114,7 +1136,7 @@ class PreNominaService
     /**
      * @return array{salary: float, overtime: float, perceptions: float, delaysPenalty: float, absencesPenalty: float, earlyLeavePenalty: float, imss: float, isr: float, deductions: float, net: float}
      */
-    private function calculateMonetaryTotals(
+    public function calculateMonetaryTotals(
         int $daysWorked,
         int $delays,
         int $absences,
@@ -1229,38 +1251,35 @@ class PreNominaService
      * Calcula los días esperados del período respetando frecuencias estándar (Semanal, Quincenal, Mensual)
      * y cualquier frecuencia personalizada del catálogo (ej. 10, 12, 14, 45 días, hasta 365).
      */
-    private function expectedPeriodDays(string $startDate, string $endDate, ?PayrollFrequency $frequency = null): int
+    public function expectedPeriodDays(string $startDate, string $endDate, ?PayrollFrequency $frequency = null): int
     {
         $freqDays = $frequency !== null ? (int) $frequency->getAttribute(PayrollFrequency::DAYS) : 0;
 
         $calendarDays = 0;
-        $from = null;
-        $to = null;
         if ($startDate !== '' && $endDate !== '') {
             try {
                 $from = CarbonImmutable::parse($startDate);
                 $to = CarbonImmutable::parse($endDate);
                 if ($to->gte($from)) {
                     $calendarDays = (int) $from->diffInDays($to) + 1;
+                    if ($freqDays > 0) {
+                        // Quincena natural de fin de mes (del 16 al último día: 28/29/30/31) cuenta como 15 días estándar
+                        if ($freqDays === 15 && $from->day === 16 && $to->isSameDay($from->endOfMonth())) {
+                            return $freqDays;
+                        }
+
+                        // Mes calendario completo (del 1 al último día: 28/29/30/31) cuenta como 30 días estándar
+                        if ($freqDays === 30 && $from->day === 1 && $to->isSameDay($from->endOfMonth())) {
+                            return $freqDays;
+                        }
+
+                        // Para cualquier frecuencia personalizada (ej. 12 días, 14 días, 45 días) o rango manual, usar los días exactos
+                        return min(365, $calendarDays);
+                    }
                 }
             } catch (Throwable) {
                 $calendarDays = 0;
             }
-        }
-
-        if ($freqDays > 0 && $calendarDays > 0 && $from !== null && $to !== null) {
-            // Quincena natural de fin de mes (del 16 al último día: 28/29/30/31) cuenta como 15 días estándar
-            if ($freqDays === 15 && $from->day === 16 && $to->isSameDay($from->endOfMonth())) {
-                return $freqDays;
-            }
-
-            // Mes calendario completo (del 1 al último día: 28/29/30/31) cuenta como 30 días estándar
-            if ($freqDays === 30 && $from->day === 1 && $to->isSameDay($from->endOfMonth())) {
-                return $freqDays;
-            }
-
-            // Para cualquier frecuencia personalizada (ej. 12 días, 14 días, 45 días) o rango manual, usar los días exactos
-            return min(365, $calendarDays);
         }
 
         if ($freqDays > 0) {
@@ -1270,7 +1289,7 @@ class PreNominaService
         return $calendarDays > 0 ? min(365, $calendarDays) : 15;
     }
 
-    private function computeFallbackWorkedSeconds(mixed $checkIn, mixed $checkOut): int
+    public function computeFallbackWorkedSeconds(mixed $checkIn, mixed $checkOut): int
     {
         if (! is_string($checkIn) || ! is_string($checkOut) || $checkIn === '' || $checkOut === '') {
             return 0;
@@ -1301,7 +1320,7 @@ class PreNominaService
         return substr($str, 0, 10);
     }
 
-    private function normalizePeriodStatus(string $raw): string
+    public function normalizePeriodStatus(string $raw): string
     {
         return match (mb_strtolower(trim($raw))) {
             'borrador', '' => 'Borrador',
@@ -1312,6 +1331,10 @@ class PreNominaService
         };
     }
 
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return array{employees: int, perceptions: float, deductions: float, isr: float, imss: float, net: float}
+     */
     private function summarizeRows(array $rows): array
     {
         $perceptions = 0.0;
@@ -1336,6 +1359,9 @@ class PreNominaService
         ];
     }
 
+    /**
+     * @return array{areas: list<string>, employees: list<array<string, mixed>>}
+     */
     public function getEmployeesData(): array
     {
         try {
@@ -1371,6 +1397,9 @@ class PreNominaService
         }
     }
 
+    /**
+     * @return array{attendances: list<array<string, mixed>>}
+     */
     public function getAttendancesData(): array
     {
         try {

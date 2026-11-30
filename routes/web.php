@@ -1,6 +1,5 @@
 <?php
 
-
 use App\Http\Controllers\admin\CompanyController;
 use App\Http\Controllers\admin\CompanyUserController;
 use App\Http\Controllers\admin\PlatformAdminController;

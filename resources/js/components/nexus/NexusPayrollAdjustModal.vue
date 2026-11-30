@@ -172,9 +172,10 @@ const handleSave = (): void => {
                                         </p>
                                     </div>
                                 </div>
-                                <NexusBadge :tone="previewRow.tone">
-                                    {{ previewRow.status }}
-                                </NexusBadge>
+                                <NexusBadge
+                                    :label="previewRow.status"
+                                    :tone="previewRow.tone"
+                                />
                             </div>
 
                             <!-- Sección 1: Asistencias e Incidencias Base -->
