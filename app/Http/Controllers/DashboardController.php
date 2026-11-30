@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\TimeCheck;
+use App\Models\User;
+use App\Support\ActiveCompany;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -12,11 +15,21 @@ class DashboardController extends Controller
 {
     public function index(Request $request): Response
     {
-        $canViewCrm = in_array($request->user()->role?->name, ['Administrador', 'Marketing'], true);
-        $companyId = (int) $request->user()->company_id;
+        $user = $request->user();
+        // El soporte puede consultar el CRM de la empresa que eligió.
+        $canViewCrm = (bool) $user?->is_support || in_array($user?->role?->name, ['Administrador', 'Marketing'], true);
+        $companyId = (int) ActiveCompany::of($user);
         $end = now()->startOfDay();
         $start = $end->copy()->subDays(29);
         $period = ['since' => $start->toDateString(), 'until' => $end->toDateString()];
+
+        $lastCheck = $user instanceof User
+            ? TimeCheck::query()
+                ->where('user_id', $user->id)
+                ->orderByDesc('checked_at')
+                ->orderByDesc('id')
+                ->first()
+            : null;
 
         return Inertia::render('Dashboard', [
             'canViewCrm' => $canViewCrm,
@@ -24,6 +37,10 @@ class DashboardController extends Controller
             // Campañas en vivo vienen de Meta desde el navegador; esto es la copia guardada.
             'savedCampaigns' => $canViewCrm ? $this->savedCampaigns($companyId, $period['since'], $period['until']) : [],
             'leadStats' => $canViewCrm ? $this->leadStats($companyId, $start, $end->copy()->addDay()) : null,
+            'timeCheckShortcut' => [
+                'nextIsEntry' => $lastCheck === null ? true : ! $lastCheck->is_entry,
+                'lastCheck' => $lastCheck !== null ? ChecadasController::serialize($lastCheck) : null,
+            ],
         ]);
     }
 

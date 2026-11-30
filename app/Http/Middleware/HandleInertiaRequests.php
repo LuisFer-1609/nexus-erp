@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Nexus\Company;
+use App\Support\ActiveCompany;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -41,10 +43,26 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
                 'role' => $request->user()?->role?->name,
-                'company' => $request->user()?->company?->name,
-                'company_rfc' => $request->user()?->company?->rfc,
+                'company' => $this->companyName($request),
+                'company_rfc' => $this->companyRfc($request),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
+    }
+
+    private function companyName(Request $request): ?string
+    {
+        $user = $request->user();
+        $id = ActiveCompany::of($user);
+
+        return $id === null ? null : Company::query()->whereKey($id)->value('name');
+    }
+
+    private function companyRfc(Request $request): ?string
+    {
+        $user = $request->user();
+        $id = ActiveCompany::of($user);
+
+        return $id === null ? null : Company::query()->whereKey($id)->value('rfc');
     }
 }

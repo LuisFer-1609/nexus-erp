@@ -10,11 +10,13 @@ use App\Models\User;
 use App\Services\AttendanceCalculator;
 use App\Services\EmployeeService;
 use App\Services\PreNominaService;
+use App\Support\ActiveCompany;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -94,7 +96,7 @@ class PreNominaController extends Controller
             'file.mimes' => 'El archivo debe ser formato CSV (.csv o .txt).',
         ]);
 
-        /** @var \Illuminate\Http\UploadedFile $file */
+        /** @var UploadedFile $file */
         $file = $request->file('file');
 
         return response()->json($this->employeeService->previewCsv($companyId, $file));
@@ -276,9 +278,9 @@ class PreNominaController extends Controller
     private function actor(Request $request): array
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->company_id !== null, 403, 'Tu cuenta no tiene una empresa asignada.');
+        abort_unless($user instanceof User && ActiveCompany::of($user) !== null, 403, 'Tu cuenta no tiene una empresa asignada.');
 
-        return [(int) $user->company_id, (int) $user->id];
+        return [(int) ActiveCompany::of($user), (int) $user->id];
     }
 
     private function statusLabel(string $status): string

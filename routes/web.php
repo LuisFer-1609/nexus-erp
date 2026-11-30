@@ -1,8 +1,10 @@
 <?php
 
+
 use App\Http\Controllers\admin\CompanyController;
 use App\Http\Controllers\admin\CompanyUserController;
 use App\Http\Controllers\admin\PlatformAdminController;
+use App\Http\Controllers\ChecadasController;
 use App\Http\Controllers\crm\CrmController;
 use App\Http\Controllers\crm\MetaAssetController;
 use App\Http\Controllers\crm\MetaCampaignController;
@@ -18,6 +20,7 @@ use App\Http\Controllers\ia\IaReportController;
 use App\Http\Controllers\ia\WhatsappController;
 use App\Http\Controllers\preNomina\CatalogosController;
 use App\Http\Controllers\preNomina\PreNominaController;
+use App\Http\Controllers\soporte\SoporteController;
 use App\Http\Middleware\EnsureCompanyRole;
 use App\Http\Middleware\EnsureCompanyUser;
 use App\Http\Middleware\EnsurePlatformAdmin;
@@ -26,7 +29,10 @@ use Illuminate\Support\Facades\Route;
 Route::inertia('/', 'Welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('home', fn () => redirect()->route(auth()->user()->is_platform_admin ? 'admin.index' : 'dashboard'))->name('app.home');
+    Route::get('home', fn () => redirect()->route(auth()->user()->is_platform_admin ? 'admin.index' : (auth()->user()->is_support ? 'soporte.index' : 'dashboard')))->name('app.home');
+
+    Route::get('soporte/empresas', [SoporteController::class, 'index'])->name('soporte.index');
+    Route::post('soporte/empresa', [SoporteController::class, 'select'])->name('soporte.seleccionar');
 
     Route::prefix('admin')->name('admin.')->middleware(EnsurePlatformAdmin::class)->group(function () {
         Route::get('/', [PlatformAdminController::class, 'index'])->name('index');
@@ -39,6 +45,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware(EnsureCompanyUser::class)->group(function () {
         Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+        Route::get('checadas', [ChecadasController::class, 'index'])->name('checadas.index');
+        Route::post('checadas', [ChecadasController::class, 'store'])->name('checadas.store');
+        Route::post('checadas/vincular-empleado', [ChecadasController::class, 'linkEmployee'])->name('checadas.link-employee');
 
         Route::prefix('crm')->name('crm.')->middleware(EnsureCompanyRole::class.':Administrador,Marketing')->group(function () {
             Route::get('meta/ad-accounts', [MetaReadController::class, 'adAccounts'])->name('meta.ad-accounts.index');

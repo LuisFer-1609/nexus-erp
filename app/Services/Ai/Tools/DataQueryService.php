@@ -86,16 +86,16 @@ final class DataQueryService
 
     private function table(mixed $name): TableDefinition
     {
-        $indexable = $this->catalog->indexable();
+        $queryable = $this->catalog->queryable();
         $name = is_string($name) ? $name : '';
 
-        if (! isset($indexable[$name])) {
+        if (! isset($queryable[$name])) {
             throw new InvalidToolCallException(
-                "La tabla «{$name}» no está disponible. Tablas disponibles: ".implode(', ', array_keys($indexable)).'.',
+                "La tabla «{$name}» no está disponible. Tablas disponibles: ".implode(', ', array_keys($queryable)).'.',
             );
         }
 
-        return $indexable[$name];
+        return $queryable[$name];
     }
 
     private function column(TableDefinition $table, mixed $name): ColumnDefinition
@@ -382,7 +382,8 @@ final class DataQueryService
             }
         } else {
             foreach ($table->columns as $column) {
-                if (! $column->isPrimary && $this->policy->isQueryable($column) && count($columns) < 8) {
+                if (! $column->isPrimary && ! self::isAudit($column->name) && $column->name !== (string) config('nexus_ai.sync.tenant_column')
+                    && $this->policy->isQueryable($column) && count($columns) < 8) {
                     $columns[] = $column;
                 }
             }
@@ -424,6 +425,12 @@ final class DataQueryService
             'rows' => $output,
             'truncated' => $truncated,
         ];
+    }
+
+    /** Columnas de control (fechas de alta y cambios, quién los hizo): no se listan si no se piden. */
+    private static function isAudit(string $name): bool
+    {
+        return preg_match('/^(created|updated|deleted)_(at|user_id)$/', $name) === 1;
     }
 
     /** Valor legible: nombres en lugar de ids de llaves foráneas y sí/no en booleanos. */

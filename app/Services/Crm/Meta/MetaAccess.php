@@ -3,6 +3,7 @@
 namespace App\Services\Crm\Meta;
 
 use App\Models\Nexus\MetaConnection;
+use App\Support\ActiveCompany;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -10,7 +11,7 @@ class MetaAccess
 {
     public function companyId(Request $request): int
     {
-        return (int) $request->user()->company_id;
+        return (int) ActiveCompany::of($request->user());
     }
 
     public function canManage(Request $request): bool
