@@ -15,6 +15,7 @@ import {
     Layers,
     LayoutDashboard,
     ListChecks,
+    MapPinCheck,
     Menu,
     Search,
     Settings,
@@ -124,8 +125,13 @@ const navSections: NavSection[] = [
         key: 'payroll',
         label: 'PRE-NÓMINA',
         icon: WalletCards,
-        paths: ['/pre-nomina'],
+        paths: ['/pre-nomina', '/checadas'],
         items: [
+            {
+                label: 'Checadas',
+                href: '/checadas',
+                icon: MapPinCheck,
+            },
             {
                 label: 'Empleados',
                 href: '/pre-nomina/empleados',
@@ -144,7 +150,6 @@ const navSections: NavSection[] = [
                 icon: WalletCards,
                 roles: PAYROLL_ROLES,
             },
-            { label: 'Pre-nómina', href: '/pre-nomina', icon: WalletCards },
             {
                 label: 'Áreas',
                 href: '/pre-nomina/catalogos/areas',
@@ -242,7 +247,8 @@ const searchResults = computed(() => {
     if (!query) return [];
 
     const words = query.split(' ');
-    const matches = (text: string) => words.every((word) => text.includes(word));
+    const matches = (text: string) =>
+        words.every((word) => text.includes(word));
     const relevance = (label: string) => {
         const title = normalizeSearch(label);
         return title === query ? 2 : Number(matches(title));
@@ -294,6 +300,7 @@ const routeOrder = [
     '/crm/leads',
     '/crm/clientes',
     '/crm/configuracion',
+    '/checadas',
     '/pre-nomina/empleados',
     '/pre-nomina/asistencias',
     '/pre-nomina',
@@ -729,7 +736,9 @@ watch(
                                             <span class="block font-medium">
                                                 {{ item.label }}
                                             </span>
-                                            <span class="block text-xs text-slate-500">
+                                            <span
+                                                class="block text-xs text-slate-500"
+                                            >
                                                 {{ item.module }}
                                             </span>
                                         </span>

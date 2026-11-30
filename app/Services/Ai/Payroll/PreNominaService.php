@@ -55,8 +55,8 @@ class PreNominaService
             ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
             ->whereNull('deleted_at')
             ->selectRaw("employee_id,
-                sum(status in ('presente', 'retardo')) as worked,
-                sum(status = 'retardo') as late,
+                sum(status in ('presente', 'retardo', 'on_time', 'late')) as worked,
+                sum(status in ('retardo', 'late')) as late,
                 coalesce(sum(overtime_hours), 0) as overtime,
                 count(*) as records")
             ->groupBy('employee_id')
@@ -65,7 +65,7 @@ class PreNominaService
 
         $absences = DB::table('attendances')
             ->whereIn('employee_id', $ids)
-            ->where('status', 'falta')
+            ->whereIn('status', ['falta', 'absent'])
             ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
             ->whereNull('deleted_at')
             ->get(['employee_id', 'attendance_date'])

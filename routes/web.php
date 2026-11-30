@@ -1,8 +1,10 @@
 <?php
 
+
 use App\Http\Controllers\admin\CompanyController;
 use App\Http\Controllers\admin\CompanyUserController;
 use App\Http\Controllers\admin\PlatformAdminController;
+use App\Http\Controllers\ChecadasController;
 use App\Http\Controllers\crm\CrmController;
 use App\Http\Controllers\crm\MetaAssetController;
 use App\Http\Controllers\crm\MetaCampaignController;
@@ -39,6 +41,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware(EnsureCompanyUser::class)->group(function () {
         Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+        Route::get('checadas', [ChecadasController::class, 'index'])->name('checadas.index');
+        Route::post('checadas', [ChecadasController::class, 'store'])->name('checadas.store');
+        Route::post('checadas/vincular-empleado', [ChecadasController::class, 'linkEmployee'])->name('checadas.link-employee');
 
         Route::prefix('crm')->name('crm.')->middleware(EnsureCompanyRole::class.':Administrador,Marketing')->group(function () {
             Route::get('meta/ad-accounts', [MetaReadController::class, 'adAccounts'])->name('meta.ad-accounts.index');

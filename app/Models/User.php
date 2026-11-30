@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Nexus\Company;
+use App\Models\Nexus\Employee;
 use App\Models\Nexus\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -22,6 +23,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $name
  * @property string $email
  * @property int|null $company_id
+ * @property int|null $employee_id
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -47,7 +49,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /** Empresa del usuario (la usa Nexus IA para limitar las consultas). */
     public const COMPANY_ID = 'company_id';
 
+    /** Empleado asociado para registrar asistencias, retardos y horas extra. */
+    public const EMPLOYEE_ID = 'employee_id';
+
     protected $table = self::TABLE;
+
+    /** @return BelongsTo<Employee, $this> */
+    public function employee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, self::EMPLOYEE_ID);
+    }
 
     /**
      * Puede usar el área de su empresa (web y WhatsApp): no es administrador de la

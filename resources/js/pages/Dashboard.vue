@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
+import { ArrowRight, Clock3, LogIn, LogOut, MapPin } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import NexusBadge from '@/components/nexus/NexusBadge.vue';
 import NexusEmptyState from '@/components/nexus/NexusEmptyState.vue';
 import NexusKpiCard from '@/components/nexus/NexusKpiCard.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
+import { index as checadasIndex } from '@/routes/checadas';
 
 type Account = { id: string; name: string; linked: boolean; currency: string };
 type Campaign = {
@@ -23,12 +26,37 @@ type LeadStats = {
     bySource: LeadCount[];
 };
 
-const props = defineProps<{
-    canViewCrm: boolean;
-    period: { since: string; until: string };
-    savedCampaigns: Campaign[];
-    leadStats: LeadStats | null;
-}>();
+type LastCheck = {
+    id: number;
+    is_entry: boolean;
+    type_label: string;
+    date: string;
+    time: string;
+    latitude: number;
+    longitude: number;
+    accuracy_meters: number | null;
+    within_margin: boolean;
+};
+
+const props = withDefaults(
+    defineProps<{
+        canViewCrm: boolean;
+        period: { since: string; until: string };
+        savedCampaigns: Campaign[];
+        leadStats: LeadStats | null;
+        timeCheckShortcut?: {
+            nextIsEntry: boolean;
+            lastCheck: LastCheck | null;
+        };
+    }>(),
+    {
+        timeCheckShortcut: () => ({
+            nextIsEntry: true,
+            lastCheck: null,
+        }),
+    },
+);
+
 // Meta en vivo es la fuente por default; 'local' usa las copias guardadas en el CRM.
 const source = ref<'meta' | 'local'>('meta');
 const campaigns = ref<Campaign[]>([]);
@@ -91,9 +119,7 @@ const ctr = computed(() =>
 );
 const costPerLead = computed(() => {
     const leads = props.leadStats?.total ?? 0;
-    return leads && currency.value
-        ? formatAmount(spend.value / leads)
-        : '—';
+    return leads && currency.value ? formatAmount(spend.value / leads) : '—';
 });
 const topCampaigns = computed(() =>
     [...campaignsInCurrency.value]
@@ -165,6 +191,77 @@ onMounted(async () => {
         title="Dashboard"
         description="Campañas de Meta de los últimos 30 días."
     />
+
+    <section
+        class="mb-6 flex flex-col justify-between gap-4 rounded-[12px] border border-slate-200/90 bg-white p-5 sm:flex-row sm:items-center"
+    >
+        <div class="flex items-start gap-4">
+            <div
+                class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-cyan-50 text-[#139b9e]"
+            >
+                <Clock3 class="size-5" aria-hidden="true" />
+            </div>
+            <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-sm font-semibold text-slate-900">
+                        Registro de checadas
+                    </h2>
+                    <NexusBadge
+                        :label="
+                            timeCheckShortcut.nextIsEntry
+                                ? 'Siguiente: Entrada'
+                                : 'Siguiente: Salida'
+                        "
+                        :tone="
+                            timeCheckShortcut.nextIsEntry ? 'green' : 'amber'
+                        "
+                    />
+                </div>
+                <p
+                    v-if="timeCheckShortcut.lastCheck"
+                    class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
+                >
+                    <span>
+                        Último registro:
+                        <strong class="font-semibold text-slate-700">{{
+                            timeCheckShortcut.lastCheck.type_label
+                        }}</strong>
+                        el {{ timeCheckShortcut.lastCheck.date }} a las
+                        {{ timeCheckShortcut.lastCheck.time.slice(0, 5) }}
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-slate-400">
+                        ·
+                        <MapPin class="size-3" aria-hidden="true" />
+                        {{ timeCheckShortcut.lastCheck.latitude.toFixed(5) }},
+                        {{ timeCheckShortcut.lastCheck.longitude.toFixed(5) }}
+                    </span>
+                </p>
+                <p v-else class="text-xs text-slate-500">
+                    Aún no tienes checadas registradas. Registra tu entrada con
+                    tu ubicación actual.
+                </p>
+            </div>
+        </div>
+
+        <Link
+            :href="checadasIndex.url()"
+            class="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#23c6c8] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1bb2b4] focus-visible:outline-2 focus-visible:outline-[#23c6c8]"
+        >
+            <LogIn
+                v-if="timeCheckShortcut.nextIsEntry"
+                class="size-4"
+                aria-hidden="true"
+            />
+            <LogOut v-else class="size-4" aria-hidden="true" />
+            <span>{{
+                timeCheckShortcut.nextIsEntry
+                    ? 'Ir a checar entrada'
+                    : 'Ir a checar salida'
+            }}</span>
+            <ArrowRight class="size-3.5" aria-hidden="true" />
+        </Link>
+    </section>
+
     <p
         v-if="source === 'meta' && error"
         role="alert"
@@ -206,10 +303,15 @@ onMounted(async () => {
                     :value="currency"
                     class="rounded-lg border border-slate-300 bg-white px-2 py-1.5"
                     @change="
-                        preferredCurrency = ($event.target as HTMLSelectElement).value
+                        preferredCurrency = ($event.target as HTMLSelectElement)
+                            .value
                     "
                 >
-                    <option v-for="code in currencies" :key="code" :value="code">
+                    <option
+                        v-for="code in currencies"
+                        :key="code"
+                        :value="code"
+                    >
                         {{ code }}
                     </option>
                 </select>
@@ -224,7 +326,9 @@ onMounted(async () => {
             <NexusKpiCard
                 label="Clics"
                 :value="
-                    activeCampaigns.length ? clicks.toLocaleString('es-MX') : '—'
+                    activeCampaigns.length
+                        ? clicks.toLocaleString('es-MX')
+                        : '—'
                 "
                 :helper="`CTR ${ctr}`"
                 tone="violet"
@@ -292,13 +396,13 @@ onMounted(async () => {
                     class="mt-3 space-y-2 text-sm"
                 >
                     <li
-                        v-for="source in leadStats.bySource"
-                        :key="source.name"
+                        v-for="src in leadStats.bySource"
+                        :key="src.name"
                         class="flex justify-between"
                     >
-                        <span>{{ source.name }}</span>
+                        <span>{{ src.name }}</span>
                         <span class="font-medium tabular-nums">{{
-                            source.count
+                            src.count
                         }}</span>
                     </li>
                 </ul>
