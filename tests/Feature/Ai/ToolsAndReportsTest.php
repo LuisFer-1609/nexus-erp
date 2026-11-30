@@ -2,6 +2,7 @@
 
 use App\Models\AiPendingAction;
 use App\Models\AiReport;
+use App\Models\User;
 use App\Services\Ai\Actions\PendingActionService;
 use App\Services\Ai\Payroll\PreNominaService;
 use App\Services\Ai\Tools\InvalidToolCallException;
@@ -440,4 +441,25 @@ test('una sección de catálogo en un documento trae todas sus filas', function 
 
     expect($outcome->response)->not->toHaveKey('error')
         ->and($outcome->response['secciones'][0]['filas'])->toBe(min($total, 200));
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('las fechas con hora se leen, filtran y agrupan en la hora local de la empresa', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+    config(['nexus_ai.report_timezone' => 'America/Mexico_City']);
+    $user = User::factory()->create(['company_id' => 1]);
+    DB::table('time_checks')->insert([
+        'company_id' => 1, 'user_id' => $user->id, 'is_entry' => 1, 'checked_at' => '2026-11-30 05:24:44',
+        'latitude' => 25.5, 'longitude' => -103.4, 'within_margin' => 1,
+    ]);
+
+    $list = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'columnas' => ['checked_at']])->response;
+    expect($list['filas'])->toBe([['2026-11-29 23:24:44']]);
+
+    $count = ['agregaciones' => [['funcion' => 'count', 'columna' => '*', 'alias' => 'total']]];
+    $sameDay = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'filtros' => [['columna' => 'checked_at', 'operador' => '=', 'valor' => '2026-11-29']]] + $count)->response;
+    $nextDay = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'filtros' => [['columna' => 'checked_at', 'operador' => '=', 'valor' => '2026-11-30']]] + $count)->response;
+    expect((int) $sameDay['filas'][0][0])->toBe(1)->and((int) $nextDay['filas'][0][0])->toBe(0);
+
+    $grouped = runTool(1, 'consultar_datos', ['tabla' => 'time_checks', 'agrupar_por' => [['columna' => 'checked_at', 'periodo' => 'day']]] + $count)->response;
+    expect($grouped['filas'][0][0])->toBe('2026-11-29');
 })->skip($requiresMysql, 'Requiere MySQL/MariaDB.');

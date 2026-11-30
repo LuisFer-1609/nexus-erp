@@ -5,6 +5,7 @@ namespace App\Services\Ai\Tools;
 use App\Services\Ai\Documents\ColumnPolicy;
 use App\Services\Ai\Documents\LabelResolver;
 use App\Services\Ai\Documents\TenantRowReader;
+use App\Services\Ai\LocalTime;
 use App\Services\Ai\Schema\ColumnDefinition;
 use App\Services\Ai\Schema\SchemaCatalog;
 use App\Services\Ai\Schema\TableDefinition;
@@ -72,6 +73,17 @@ final class DataQueryService
     }
 
     /**
+     * Columna lista para SQL. Las fechas con hora se convierten de UTC a la hora local,
+     * así se leen, filtran y agrupan igual que las ve el usuario.
+     */
+    private function columnSql(ColumnDefinition $column): string
+    {
+        $wrapped = DB::getQueryGrammar()->wrap('t0.'.$column->name);
+
+        return $column->isDateTime() ? LocalTime::sql($wrapped) : $wrapped;
+    }
+
+    /**
      * ÚNICO punto del motor donde se crea SQL "crudo". Recibe solo nombres de
      * columna ya validados contra el esquema real y escapados por el grammar
      * (más funciones fijas como count/sum); nunca texto escrito por el modelo.
@@ -128,8 +140,13 @@ final class DataQueryService
             }
 
             $column = $this->column($table, $filter['column'] ?? null);
-            $expression = 't0.'.$column->name;
             $operator = strtolower(trim((string) ($filter['op'] ?? '=')));
+            $expression = $column->isDateTime() ? $this->expression($this->columnSql($column)) : 't0.'.$column->name;
+
+            // Una fecha sin hora contra una columna con hora compara el día completo (en hora local).
+            if ($column->isDateTime() && $this->isDateOnlyFilter($filter, $operator)) {
+                $expression = $this->expression('DATE('.$this->columnSql($column).')');
+            }
 
             if (isset(self::COMPARE[$operator])) {
                 $query->where($expression, self::COMPARE[$operator], $this->scalar($filter['value'] ?? null, $operator));
@@ -153,6 +170,22 @@ final class DataQueryService
                 ),
             };
         }
+    }
+
+    /** @param  array<string, mixed>  $filter */
+    private function isDateOnlyFilter(array $filter, string $operator): bool
+    {
+        $isDate = static fn (mixed $v): bool => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($v)) === 1;
+
+        if (isset(self::COMPARE[$operator])) {
+            return $isDate($filter['value'] ?? null);
+        }
+
+        if (in_array($operator, ['entre', 'between', 'in', 'en'], true) && is_array($filter['values'] ?? null) && $filter['values'] !== []) {
+            return count(array_filter($filter['values'], $isDate)) === count($filter['values']);
+        }
+
+        return false;
     }
 
     /**
@@ -239,7 +272,7 @@ final class DataQueryService
                 }
 
                 $parsed[] = [
-                    'expr' => "DATE_FORMAT({$grammar->wrap('t0.'.$column->name)}, '".self::BUCKETS[$bucket]."')",
+                    'expr' => 'DATE_FORMAT('.$this->columnSql($column).", '".self::BUCKETS[$bucket]."')",
                     'alias' => $column->name.'_'.$bucket,
                     'column' => $column,
                     'bucketed' => true,
@@ -248,7 +281,7 @@ final class DataQueryService
                 continue;
             }
 
-            $parsed[] = ['expr' => $grammar->wrap('t0.'.$column->name), 'alias' => $column->name, 'column' => $column, 'bucketed' => false];
+            $parsed[] = ['expr' => $this->columnSql($column), 'alias' => $column->name, 'column' => $column, 'bucketed' => false];
         }
 
         return $parsed;
@@ -289,7 +322,7 @@ final class DataQueryService
                 if (in_array($function, ['sum', 'avg'], true) && ! $column->isNumber()) {
                     throw new InvalidToolCallException("«{$function}» solo se puede usar con columnas numéricas; «{$columnName}» no lo es.");
                 }
-                $wrapped = $grammar->wrap('t0.'.$column->name);
+                $wrapped = $this->columnSql($column);
                 $sql = $function === 'count_distinct' ? "count(distinct {$wrapped})" : "{$function}({$wrapped})";
                 $default = $function.'_'.$column->name;
             }
@@ -391,7 +424,7 @@ final class DataQueryService
 
         $query->select([]);
         foreach ($columns as $column) {
-            $query->addSelect($this->expression($grammar->wrap('t0.'.$column->name).' as '.$grammar->wrap($column->name)));
+            $query->addSelect($this->expression($this->columnSql($column).' as '.$grammar->wrap($column->name)));
         }
 
         $ordered = false;
