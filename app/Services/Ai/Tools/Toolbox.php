@@ -215,9 +215,10 @@ class Toolbox
         return new ToolOutcome([
             'tabla' => $result['table'],
             'columnas' => $result['columns'],
-            'filas' => $result['rows'],
+            'filas' => DataQueryService::readableRows($result),
             'total_filas' => count($result['rows']),
             'truncado' => $result['truncated'],
+            ...($result['rows'] === [] ? ['nota' => 'Sin resultados con esos filtros. No adivines ids: para buscar por nombre usa «etiqueta_contiene» en la columna que apunta a la persona (por ejemplo employee_id). Si ya lo hiciste, revisa otra tabla relacionada.'] : []),
         ]);
     }
 
@@ -357,7 +358,7 @@ class Toolbox
             'kind' => 'table',
             'from_data' => true,
             'columns' => $usable ? $headers : $result['columns'],
-            'rows' => $result['rows'],
+            'rows' => DataQueryService::readableRows($result),
             'note' => $result['truncated'] ? 'Se muestran las primeras '.count($result['rows']).' filas; hay más registros que coinciden.' : null,
             'chart' => $this->chartFor(self::chartSpec($section), $result),
         ];

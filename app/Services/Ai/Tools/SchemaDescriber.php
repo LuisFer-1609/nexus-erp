@@ -49,6 +49,8 @@ final class SchemaDescriber
         return match (true) {
             $column->isBoolean() => 'sí/no',
             $column->isDate() => 'fecha',
+            str_ends_with($column->name, '_seconds') => 'duración, se entrega ya convertida a h/min/s',
+            str_ends_with($column->name, '_minutes') => 'número de minutos',
             $column->isNumber() => 'número',
             default => 'texto',
         };
