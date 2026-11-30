@@ -53,7 +53,17 @@ final class TenantRowReader
     public function baseQuery(TableDefinition $table, ?int $companyId): Builder
     {
         $path = $table->tenantPath;
-        assert($path !== null);
+
+        // Catálogo compartido: es el mismo para todas las empresas, no hay nada que filtrar.
+        if ($path === null) {
+            if (! $table->isSharedCatalog()) {
+                throw new \LogicException("La tabla {$table->name} no tiene empresa y no es un catálogo compartido.");
+            }
+
+            $query = DB::table($table->name.' as t0')->select('t0.*');
+
+            return $table->hasColumn('deleted_at') ? $query->whereNull('t0.deleted_at') : $query;
+        }
 
         $query = DB::table($table->name.' as t0')->select('t0.*');
 

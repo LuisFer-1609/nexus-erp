@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\TimeCheck;
+use App\Models\User;
+use App\Support\ActiveCompany;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Models\TimeCheck;
-use App\Models\User;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -15,8 +16,9 @@ class DashboardController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
-        $canViewCrm = in_array($user?->role?->name, ['Administrador', 'Marketing'], true);
-        $companyId = (int) ($user?->company_id ?? 0);
+        // El soporte puede consultar el CRM de la empresa que eligió.
+        $canViewCrm = (bool) $user?->is_support || in_array($user?->role?->name, ['Administrador', 'Marketing'], true);
+        $companyId = (int) ActiveCompany::of($user);
         $end = now()->startOfDay();
         $start = $end->copy()->subDays(29);
         $period = ['since' => $start->toDateString(), 'until' => $end->toDateString()];

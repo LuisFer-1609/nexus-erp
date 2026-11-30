@@ -10,7 +10,14 @@ class EnsureCompanyUser
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->user()?->hasCompanyAccess(), 403);
+        $user = $request->user();
+
+        // El soporte primero elige la empresa que va a consultar.
+        if ($user?->is_support && ! $user->hasCompanyAccess()) {
+            return redirect()->route('soporte.index');
+        }
+
+        abort_unless($user?->hasCompanyAccess(), 403);
 
         return $next($request);
     }

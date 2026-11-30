@@ -110,7 +110,7 @@ class Toolbox
                         'introduccion' => ['type' => 'STRING', 'description' => 'Uno o dos párrafos breves: de qué trata el documento y para qué sirve. Sin cifras de la empresa (esas van en secciones de datos). Opcional pero recomendada.'],
                         'secciones' => [
                             'type' => 'ARRAY',
-                            'description' => 'Secciones en orden lógico (máximo 8).',
+                            'description' => 'Secciones en orden lógico (máximo 12).',
                             'items' => [
                                 'type' => 'OBJECT',
                                 'properties' => [
@@ -333,7 +333,21 @@ class Toolbox
      */
     private function dataSection(array $section): array
     {
-        $result = $this->data()->run($this->companyId, $this->toSpec((array) $section['consulta']));
+        $query = (array) $section['consulta'];
+        // En un documento, un listado sin límite muestra todo lo que cabe (no solo las primeras filas).
+        $query['limite'] ??= DataQueryService::MAX_ROWS;
+
+        // El documento es de una sola empresa: la columna de empresa no aporta nada.
+        $tenant = (string) config('nexus_ai.sync.tenant_column');
+        $headers = $this->stringList($section['encabezados'] ?? null);
+        if (is_array($query['columnas'] ?? null) && ($position = array_search($tenant, $query['columnas'], true)) !== false) {
+            array_splice($query['columnas'], (int) $position, 1);
+            if (count($headers) === count($query['columnas']) + 1) {
+                array_splice($headers, (int) $position, 1);
+                $section['encabezados'] = $headers;
+            }
+        }
+        $result = $this->data()->run($this->companyId, $this->toSpec($query));
 
         // Encabezados en español propuestos por el modelo, solo si encajan con las columnas reales.
         $headers = $this->stringList($section['encabezados'] ?? null);

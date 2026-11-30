@@ -7,6 +7,7 @@ use App\Models\NexusAttachment;
 use App\Models\NexusConversation;
 use App\Models\NexusMessage;
 use App\Models\User;
+use App\Support\ActiveCompany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,14 +30,14 @@ class ConversationService
 
     public function find(User $user, string $id): ?NexusConversation
     {
-        if (! Str::isUuid($id) || $user->company_id === null) {
+        if (! Str::isUuid($id) || ActiveCompany::of($user) === null) {
             return null;
         }
 
         return NexusConversation::query()
             ->whereKey($id)
             ->where(NexusConversation::USER_ID, $user->id)
-            ->where(NexusConversation::COMPANY_ID, $user->company_id)
+            ->where(NexusConversation::COMPANY_ID, ActiveCompany::of($user))
             ->first();
     }
 
@@ -52,7 +53,7 @@ class ConversationService
     {
         $query = NexusConversation::query()
             ->where(NexusConversation::USER_ID, $user->id)
-            ->where(NexusConversation::COMPANY_ID, $user->company_id)
+            ->where(NexusConversation::COMPANY_ID, ActiveCompany::of($user))
             ->orderByDesc(NexusConversation::LAST_MESSAGE_AT)
             ->limit(self::LIST_LIMIT);
 
@@ -116,7 +117,7 @@ class ConversationService
     public function create(User $user, string $title): NexusConversation
     {
         return NexusConversation::query()->create([
-            NexusConversation::COMPANY_ID => $user->company_id,
+            NexusConversation::COMPANY_ID => ActiveCompany::of($user),
             NexusConversation::USER_ID => $user->id,
             NexusConversation::TITLE => Str::limit(trim($title) !== '' ? trim($title) : 'Conversación nueva', 60, '…'),
             NexusConversation::LAST_MESSAGE_AT => now(),
@@ -275,7 +276,7 @@ class ConversationService
     {
         $owned = NexusConversation::query()
             ->where(NexusConversation::USER_ID, $user->id)
-            ->where(NexusConversation::COMPANY_ID, $user->company_id);
+            ->where(NexusConversation::COMPANY_ID, ActiveCompany::of($user));
 
         $ids = (clone $owned)->pluck(NexusConversation::ID)->all();
         if ($ids === []) {

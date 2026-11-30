@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Nexus\Company;
 use App\Models\Nexus\Employee;
 use App\Models\Nexus\Role;
+use App\Support\ActiveCompany;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -66,6 +67,10 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function hasCompanyAccess(): bool
     {
+        if ($this->is_support) {
+            return ActiveCompany::of($this) !== null;
+        }
+
         return ! $this->is_platform_admin
             && $this->password_set_at !== null
             && $this->company_id !== null
@@ -102,6 +107,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_platform_admin' => 'boolean',
+            'is_support' => 'boolean',
             'password_set_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];

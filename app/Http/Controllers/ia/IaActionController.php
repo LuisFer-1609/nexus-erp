@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Ai\Actions\PendingActionService;
 use App\Services\Ai\Conversations\ConversationService;
 use App\Services\Ai\Tools\InvalidToolCallException;
+use App\Support\ActiveCompany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -67,8 +68,8 @@ class IaActionController extends Controller
 
         abort_unless(
             $user instanceof User
-                && $user->company_id !== null
-                && $user->company_id === $action->company_id
+                && ActiveCompany::of($user) !== null
+                && ActiveCompany::of($user) === $action->company_id
                 && $user->id === $action->user_id,
             404,
         );

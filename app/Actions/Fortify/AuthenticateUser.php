@@ -30,7 +30,7 @@ class AuthenticateUser
      */
     private function matchesCompany(User $user, string $rfc): bool
     {
-        if ($user->is_platform_admin) {
+        if ($user->is_platform_admin || $user->is_support) {
             return $rfc === '';
         }
 
