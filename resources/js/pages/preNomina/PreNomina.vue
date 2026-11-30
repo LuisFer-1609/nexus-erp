@@ -52,12 +52,20 @@ const props = withDefaults(
     defineProps<{
         selectedPeriodId?: string;
         selectedFrequency?: string;
-        frequencies?: Array<{ id: string; name: string }>;
+        frequencies?: Array<{
+            id: string;
+            code?: string;
+            name: string;
+            days?: number;
+            employeeCount?: number;
+        }>;
         periods?: Array<{
             id: string;
             code?: string;
             label: string;
             frequency?: string;
+            frequencyId?: string;
+            expectedDays?: number;
             type?: string;
             status: string;
             tone: 'amber' | 'green' | 'cyan' | 'slate';
@@ -71,18 +79,28 @@ const props = withDefaults(
         selectedPeriodId: '',
         selectedFrequency: 'todas',
         frequencies: () => [
-            { id: 'todas', name: 'Todas las frecuencias' },
-            { id: '1', name: 'Semanal' },
-            { id: '2', name: 'Quincenal' },
-            { id: '3', name: 'Mensual' },
+            { id: 'todas', code: 'todas', name: 'Todas las frecuencias', days: 0, employeeCount: 0 },
+            { id: '1', code: 'semanal', name: 'Semanal', days: 7, employeeCount: 0 },
+            { id: '2', code: 'quincenal', name: 'Quincenal', days: 15, employeeCount: 0 },
+            { id: '3', code: 'mensual', name: 'Mensual', days: 30, employeeCount: 0 },
         ],
         periods: () => [],
         currentPeriod: null,
     },
 );
 
+type PayrollStage = 'Borrador' | 'En Revisión' | 'Aprobado RH' | 'Cerrado';
+
+const normalizeStage = (raw?: string | null): PayrollStage => {
+    const lower = (raw ?? '').trim().toLowerCase();
+    if (lower === 'cerrado' || lower === 'exportado') return 'Cerrado';
+    if (lower === 'aprobado rh' || lower === 'aprobado') return 'Aprobado RH';
+    if (lower === 'en revisión' || lower === 'en revision' || lower === 'calculado') return 'En Revisión';
+    return 'Borrador';
+};
+
 const activePeriodId = ref(props.selectedPeriodId);
-const filterFrequency = ref(props.selectedFrequency);
+const filterFrequency = ref(props.selectedFrequency || 'todas');
 const searchQuery = ref('');
 const filterStatus = ref<'todas' | 'Correcto' | 'Revisar'>('todas');
 const isLoading = ref(true);
@@ -93,8 +111,8 @@ const selectedEmployee = ref<PayrollRow | null>(null);
 const adjustModalOpen = ref(false);
 const newPayrollModalOpen = ref(false);
 
-// Estado de aprobación del período (Stepper)
-const currentStage = ref<'Borrador' | 'En Revisión' | 'Aprobado RH' | 'Cerrado'>('En Revisión');
+// Estado de aprobación del período (Stepper sincronizado con BD)
+const currentStage = ref<PayrollStage>(normalizeStage(props.currentPeriod?.status));
 
 // Filas expandidas (Accordion interactivo)
 const expandedRows = ref<Set<number>>(new Set());
@@ -108,9 +126,24 @@ const payrollRows = ref<PayrollRow[]>(
 );
 
 watch(
+    () => props.selectedPeriodId,
+    (nextId) => {
+        activePeriodId.value = nextId ?? '';
+    },
+);
+
+watch(
+    () => props.selectedFrequency,
+    (nextFreq) => {
+        filterFrequency.value = nextFreq || 'todas';
+    },
+);
+
+watch(
     () => props.currentPeriod,
     (nextPeriod) => {
         payrollRows.value = nextPeriod?.rows.map((r) => ({ ...r })) ?? [];
+        currentStage.value = normalizeStage(nextPeriod?.status);
         selectedRowIds.value.clear();
         expandedRows.value.clear();
     },
@@ -124,11 +157,12 @@ watch(
 );
 
 const filteredPeriods = computed(() => {
-    if (filterFrequency.value === 'todas') {
+    if (!filterFrequency.value || filterFrequency.value === 'todas') {
         return localPeriods.value;
     }
     return localPeriods.value.filter(
         (p) =>
+            p.frequencyId === filterFrequency.value ||
             p.frequency?.toLowerCase() === filterFrequency.value.toLowerCase(),
     );
 });
@@ -248,26 +282,65 @@ const toggleSelectRow = (id: number): void => {
 };
 
 const handleBulkApprove = (): void => {
-    payrollRows.value = payrollRows.value.map((r) => {
-        if (selectedRowIds.value.has(r.id)) {
-            return { ...r, status: 'Correcto', tone: 'green' };
-        }
-        return r;
-    });
-    showFeedback(`${selectedRowIds.value.size} colaboradores aprobados masivamente.`);
-    selectedRowIds.value.clear();
+    const ids = Array.from(selectedRowIds.value);
+    if (ids.length === 0) return;
+
+    router.post(
+        '/pre-nomina/aprobar-masivo',
+        {
+            payrollIds: ids,
+            action: 'approve',
+        },
+        {
+            preserveState: false,
+            preserveScroll: true,
+            onSuccess: () => {
+                selectedRowIds.value.clear();
+                showFeedback(`${ids.length} colaboradores aprobados en la base de datos.`);
+            },
+        },
+    );
 };
 
 const handleBulkBonus = (): void => {
-    const bonusAmount = 500;
-    payrollRows.value = payrollRows.value.map((r) => {
-        if (selectedRowIds.value.has(r.id)) {
-            return recalculateEmployeeRow(r, { bonus: (r.concepts?.bonus ?? 0) + bonusAmount });
-        }
-        return r;
-    });
-    showFeedback(`Se aplicó bono de $500 MXN a ${selectedRowIds.value.size} colaboradores.`);
-    selectedRowIds.value.clear();
+    const ids = Array.from(selectedRowIds.value);
+    if (ids.length === 0) return;
+
+    router.post(
+        '/pre-nomina/aprobar-masivo',
+        {
+            payrollIds: ids,
+            action: 'bonus',
+            bonusAmount: 500,
+        },
+        {
+            preserveState: false,
+            preserveScroll: true,
+            onSuccess: () => {
+                selectedRowIds.value.clear();
+                showFeedback(`Se aplicó bono de $500 MXN a ${ids.length} colaboradores en la base de datos.`);
+            },
+        },
+    );
+};
+
+const handleFrequencyChange = (nextFreq: string | number | boolean): void => {
+    const freqKey = String(nextFreq);
+    filterFrequency.value = freqKey;
+    isLoading.value = true;
+    transitionDirection.value = 'up';
+
+    router.get(
+        '/pre-nomina',
+        { frequency: freqKey },
+        {
+            preserveState: true,
+            preserveScroll: true,
+            onFinish: () => {
+                isLoading.value = false;
+            },
+        },
+    );
 };
 
 const handlePeriodChange = (nextId: string | number | boolean): void => {
@@ -281,7 +354,7 @@ const handlePeriodChange = (nextId: string | number | boolean): void => {
 
     router.get(
         '/pre-nomina',
-        { period: periodKey },
+        { period: periodKey, frequency: filterFrequency.value },
         {
             preserveState: true,
             preserveScroll: true,
@@ -293,6 +366,7 @@ const handlePeriodChange = (nextId: string | number | boolean): void => {
 };
 
 const handleRecalculate = (): void => {
+    if (!activePeriodId.value) return;
     isRecalculating.value = true;
     isLoading.value = true;
     transitionDirection.value = 'up';
@@ -306,14 +380,34 @@ const handleRecalculate = (): void => {
             onFinish: () => {
                 isLoading.value = false;
                 isRecalculating.value = false;
-                showFeedback('Pre-nómina recalculada con éxito en la base de datos.');
+                showFeedback('Pre-nómina recalculada con asistencias y checadas de la base de datos.');
             },
         },
     );
 };
 
-const handleStageChange = (newStage: 'Borrador' | 'En Revisión' | 'Aprobado RH' | 'Cerrado'): void => {
+const handleDeleteDraftPeriod = (): void => {
+    if (!activePeriodId.value || currentStage.value !== 'Borrador') return;
+    const label = currentPeriodMeta.value?.label ?? activePeriodId.value;
+    if (!window.confirm(`¿Eliminar el período en borrador "${label}"? Esta acción no se puede deshacer.`)) {
+        return;
+    }
+
+    isLoading.value = true;
+    router.delete(`/pre-nomina/periodos/${activePeriodId.value}`, {
+        preserveState: false,
+        onFinish: () => {
+            isLoading.value = false;
+        },
+    });
+};
+
+const handleStageChange = (newStage: PayrollStage): void => {
+    if (!activePeriodId.value) return;
     currentStage.value = newStage;
+    if (newStage === 'Cerrado') {
+        selectedRowIds.value.clear();
+    }
     router.post(
         '/pre-nomina/cambiar-estado',
         {
@@ -321,7 +415,7 @@ const handleStageChange = (newStage: 'Borrador' | 'En Revisión' | 'Aprobado RH'
             status: newStage,
         },
         {
-            preserveState: true,
+            preserveState: false,
             preserveScroll: true,
             onSuccess: () => {
                 showFeedback(`Estado del período actualizado a ${newStage} en la base de datos.`);
@@ -369,9 +463,10 @@ const saveAdjustedEmployee = (updated: PayrollRow): void => {
             bonus: updated.concepts?.bonus,
             customDeductions: updated.concepts?.customDeductions,
             adjustmentReason: updated.concepts?.adjustmentReason,
+            status: updated.status,
         },
         {
-            preserveState: true,
+            preserveState: false,
             preserveScroll: true,
             onSuccess: () => {
                 showFeedback(`Ajustes guardados permanentemente en la base de datos para ${updated.name}.`);
@@ -384,6 +479,7 @@ const handleCreatePayrollPeriod = (payload: {
     title: string;
     type: string;
     frequency: string;
+    frequencyId: number | null;
     startDate: string;
     endDate: string;
     paymentDate: string;
@@ -398,6 +494,7 @@ const handleCreatePayrollPeriod = (payload: {
         '/pre-nomina/crear-periodo',
         payload,
         {
+            preserveState: false,
             onFinish: () => {
                 isLoading.value = false;
             },
@@ -447,36 +544,40 @@ onMounted(() => {
             <div class="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
                 <button
                     type="button"
+                    :disabled="!activePeriodId"
                     :class="currentStage === 'Borrador' ? 'bg-amber-500 text-white shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'"
-                    class="rounded-xl px-3 py-1.5 text-xs transition"
-                    @click="currentStage = 'Borrador'"
+                    class="rounded-xl px-3 py-1.5 text-xs transition disabled:opacity-40"
+                    @click="handleStageChange('Borrador')"
                 >
                     1. Borrador
                 </button>
                 <ChevronRight class="size-3 text-slate-300" />
                 <button
                     type="button"
+                    :disabled="!activePeriodId"
                     :class="currentStage === 'En Revisión' ? 'bg-[#23c6c8] text-white shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'"
-                    class="rounded-xl px-3 py-1.5 text-xs transition"
-                    @click="currentStage = 'En Revisión'"
+                    class="rounded-xl px-3 py-1.5 text-xs transition disabled:opacity-40"
+                    @click="handleStageChange('En Revisión')"
                 >
                     2. En Revisión
                 </button>
                 <ChevronRight class="size-3 text-slate-300" />
                 <button
                     type="button"
+                    :disabled="!activePeriodId"
                     :class="currentStage === 'Aprobado RH' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'"
-                    class="rounded-xl px-3 py-1.5 text-xs transition"
-                    @click="currentStage = 'Aprobado RH'"
+                    class="rounded-xl px-3 py-1.5 text-xs transition disabled:opacity-40"
+                    @click="handleStageChange('Aprobado RH')"
                 >
                     3. Aprobado RH
                 </button>
                 <ChevronRight class="size-3 text-slate-300" />
                 <button
                     type="button"
+                    :disabled="!activePeriodId"
                     :class="currentStage === 'Cerrado' ? 'bg-slate-900 text-white shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-900'"
-                    class="rounded-xl px-3 py-1.5 text-xs transition flex items-center gap-1"
-                    @click="currentStage = 'Cerrado'"
+                    class="rounded-xl px-3 py-1.5 text-xs transition flex items-center gap-1 disabled:opacity-40"
+                    @click="handleStageChange('Cerrado')"
                 >
                     <Lock class="size-3" />
                     4. Cerrado
@@ -506,16 +607,21 @@ onMounted(() => {
         >
             <div class="flex flex-wrap items-center gap-3">
                 <!-- Selector de Frecuencia con Element Plus -->
-                <div class="w-48">
+                <div class="w-56">
                     <label class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                         Periodicidad
                     </label>
-                    <ElSelect v-model="filterFrequency" class="w-full" size="default">
+                    <ElSelect
+                        :model-value="filterFrequency"
+                        class="w-full"
+                        size="default"
+                        @change="handleFrequencyChange"
+                    >
                         <ElOption
                             v-for="freq in frequencies"
                             :key="freq.id"
-                            :label="freq.name"
-                            :value="freq.name"
+                            :label="freq.id === 'todas' ? freq.name : `${freq.name} (${freq.days ?? 15}d · ${freq.employeeCount ?? 0} emp.)`"
+                            :value="freq.id"
                         />
                     </ElSelect>
                 </div>
@@ -527,6 +633,7 @@ onMounted(() => {
                     </label>
                     <ElSelect
                         :model-value="activePeriodId"
+                        placeholder="Sin períodos en esta periodicidad"
                         class="w-full"
                         size="default"
                         @change="handlePeriodChange"
@@ -545,7 +652,7 @@ onMounted(() => {
                         {{ currentPeriodMeta.status }}
                     </NexusBadge>
                     <span v-if="currentPeriodMeta.frequency" class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-                        {{ currentPeriodMeta.frequency }}
+                        {{ currentPeriodMeta.frequency }}<template v-if="currentPeriodMeta.expectedDays"> · {{ currentPeriodMeta.expectedDays }} días</template>
                     </span>
                 </div>
             </div>
@@ -563,7 +670,7 @@ onMounted(() => {
 
                 <button
                     type="button"
-                    :disabled="isRecalculating || currentStage === 'Cerrado'"
+                    :disabled="!activePeriodId || isRecalculating || currentStage === 'Cerrado'"
                     class="inline-flex items-center gap-1.5 rounded-xl bg-[#23c6c8] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#1eb0b2] disabled:opacity-50"
                     @click="handleRecalculate"
                 >
@@ -572,6 +679,17 @@ onMounted(() => {
                         :class="{ 'animate-spin': isRecalculating }"
                     />
                     Recalcular
+                </button>
+
+                <button
+                    v-if="activePeriodId && currentStage === 'Borrador'"
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-medium text-rose-700 shadow-xs transition hover:bg-rose-100"
+                    title="Eliminar período en borrador"
+                    @click="handleDeleteDraftPeriod"
+                >
+                    <Trash2 class="size-3.5" />
+                    Eliminar
                 </button>
 
                 <!-- Menú Desplegable de Exportaciones Avanzadas (CSV y Layouts Bancarios) -->
@@ -723,8 +841,9 @@ onMounted(() => {
                                     <th class="py-3.5 pl-4 pr-2 text-center w-8">
                                         <input
                                             type="checkbox"
+                                            :disabled="currentStage === 'Cerrado'"
                                             :checked="isAllSelected"
-                                            class="rounded border-slate-300 text-[#23c6c8] focus:ring-[#23c6c8]"
+                                            class="rounded border-slate-300 text-[#23c6c8] focus:ring-[#23c6c8] disabled:opacity-40"
                                             @change="toggleSelectAll"
                                         />
                                     </th>
@@ -752,8 +871,9 @@ onMounted(() => {
                                         <td class="py-3.5 pl-4 pr-2 text-center" @click.stop>
                                             <input
                                                 type="checkbox"
+                                                :disabled="currentStage === 'Cerrado'"
                                                 :checked="selectedRowIds.has(row.id)"
-                                                class="rounded border-slate-300 text-[#23c6c8] focus:ring-[#23c6c8]"
+                                                class="rounded border-slate-300 text-[#23c6c8] focus:ring-[#23c6c8] disabled:opacity-40"
                                                 @change="toggleSelectRow(row.id)"
                                             />
                                         </td>
@@ -774,11 +894,33 @@ onMounted(() => {
                                                 </div>
                                             </div>
                                         </td>
-                                        <td class="px-2 py-3.5 text-center font-medium text-slate-700">{{ row.days }}</td>
+                                        <td class="px-2 py-3.5 text-center font-medium text-slate-700">
+                                            <ElTooltip
+                                                :content="row.hasAttendances ? `Calculado desde checador (${row.workedHours ?? 0}h trabajadas)` : `Sin checadas en el período (días base: ${row.periodDays ?? row.days})`"
+                                                placement="top"
+                                            >
+                                                <div class="inline-flex flex-col items-center leading-tight">
+                                                    <span>
+                                                        {{ row.days }}<span v-if="row.periodDays" class="text-[10px] font-normal text-slate-400">/{{ row.periodDays }}</span>
+                                                    </span>
+                                                    <span
+                                                        v-if="row.hasAttendances"
+                                                        class="text-[9px] font-semibold text-emerald-600"
+                                                    >
+                                                        {{ row.workedHours ?? 0 }}h
+                                                    </span>
+                                                </div>
+                                            </ElTooltip>
+                                        </td>
                                         <td class="px-2 py-3.5 text-center">
-                                            <span :class="row.delays > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'">
-                                                {{ row.delays }}
-                                            </span>
+                                            <div class="inline-flex flex-col items-center leading-tight">
+                                                <span :class="row.delays > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'">
+                                                    {{ row.delays }}
+                                                </span>
+                                                <span v-if="(row.lateMinutes ?? 0) > 0" class="text-[9px] text-amber-600">
+                                                    {{ row.lateMinutes }}m
+                                                </span>
+                                            </div>
                                         </td>
                                         <td class="px-2 py-3.5 text-center">
                                             <span :class="row.absences > 0 ? 'font-semibold text-rose-600' : 'text-slate-400'">
@@ -865,33 +1007,46 @@ onMounted(() => {
                                                             <span class="text-rose-600">-{{ formatCurrency(row.imss ?? row.concepts?.imss ?? 0) }}</span>
                                                         </div>
                                                         <div v-if="row.delays > 0" class="flex justify-between text-amber-700">
-                                                            <span>Retardos ({{ row.delays }}):</span>
-                                                            <span>-{{ formatCurrency(row.delays * 50) }}</span>
+                                                            <span>Retardos ({{ row.delays }}<template v-if="(row.lateMinutes ?? 0) > 0"> · {{ row.lateMinutes }} min</template>):</span>
+                                                            <span>-{{ formatCurrency(row.concepts?.delaysPenalty ?? row.delays * 50) }}</span>
+                                                        </div>
+                                                        <div v-if="(row.earlyLeaveMinutes ?? 0) > 0" class="flex justify-between text-amber-700">
+                                                            <span>Salidas anticipadas ({{ row.earlyLeaveMinutes }} min):</span>
+                                                            <span>-{{ formatCurrency(row.concepts?.earlyLeavePenalty ?? 0) }}</span>
                                                         </div>
                                                         <div v-if="row.absences > 0" class="flex justify-between text-rose-700">
                                                             <span>Faltas injustificadas ({{ row.absences }}):</span>
                                                             <span>-{{ formatCurrency(row.concepts?.absencesPenalty ?? 0) }}</span>
+                                                        </div>
+                                                        <div v-if="(row.justifiedAbsences ?? 0) > 0" class="flex justify-between text-emerald-700">
+                                                            <span>Faltas justificadas (incidencia):</span>
+                                                            <span>{{ row.justifiedAbsences }} día(s)</span>
                                                         </div>
                                                     </div>
                                                 </div>
 
                                                 <div class="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1.5 shadow-2xs">
                                                     <p class="font-semibold text-slate-800 flex items-center gap-1.5 text-[11px]">
-                                                        <Building2 class="size-3 text-cyan-600" />
-                                                        Datos Bancarios y Salario Diario
+                                                        <Clock class="size-3 text-cyan-600" />
+                                                        Checador y Periodicidad
                                                     </p>
                                                     <div class="space-y-1 text-slate-600 text-[11px]">
                                                         <div class="flex justify-between">
-                                                            <span>Salario Diario Integrado:</span>
-                                                            <span class="font-medium text-slate-900">{{ formatCurrency(row.dailyRate) }}</span>
+                                                            <span>Periodicidad:</span>
+                                                            <span class="font-medium text-slate-900">{{ row.frequency ?? currentPeriodMeta?.frequency ?? 'Quincenal' }} ({{ row.periodDays ?? row.days }} días)</span>
                                                         </div>
                                                         <div class="flex justify-between">
-                                                            <span>Tarifa Hora Extra:</span>
-                                                            <span class="font-medium text-slate-900">{{ formatCurrency(row.hourlyOvertimeRate) }}</span>
+                                                            <span>Origen del cálculo:</span>
+                                                            <span class="font-medium" :class="row.hasAttendances ? 'text-emerald-700' : 'text-slate-500'">
+                                                                {{ row.hasAttendances ? `Checador (${row.workedHours ?? 0}h)` : 'Días base del período' }}
+                                                            </span>
                                                         </div>
-                                                        <div class="flex justify-between text-slate-500">
-                                                            <span>Dispersión:</span>
-                                                            <span class="font-medium text-slate-800">Transferencia Electrónica</span>
+                                                        <div class="flex justify-between">
+                                                            <span>Salario Diario / Hora Extra:</span>
+                                                            <span class="font-medium text-slate-900">{{ formatCurrency(row.dailyRate) }} / {{ formatCurrency(row.hourlyOvertimeRate) }}</span>
+                                                        </div>
+                                                        <div v-if="row.concepts?.adjustmentReason" class="mt-2 rounded-lg border border-cyan-100 bg-cyan-50/60 px-2.5 py-1.5 text-[10px] text-cyan-900">
+                                                            <span class="font-semibold">Último ajuste:</span> {{ row.concepts.adjustmentReason }}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -916,7 +1071,7 @@ onMounted(() => {
             leave-to-class="translate-y-12 opacity-0"
         >
             <div
-                v-if="selectedRowIds.size > 0"
+                v-if="selectedRowIds.size > 0 && currentStage !== 'Cerrado'"
                 class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-950 px-5 py-3 text-xs text-white shadow-2xl backdrop-blur-md"
             >
                 <div class="flex items-center gap-2 pr-2 border-r border-slate-700">
