@@ -4,6 +4,8 @@ namespace App\Http\Controllers\ia;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\WhatsappChat;
+use App\Models\WhatsappLink;
 use App\Services\WhatsApp\WhatsappBridge;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +32,75 @@ class WhatsappController extends Controller
                 'phone' => $stored?->phone,
                 'connectedAt' => $stored?->connected_at?->toIso8601String(),
             ],
+            'invocationEnabled' => (bool) $stored?->invocation_enabled,
+            'authorizedChats' => $this->authorizedChats($this->userId($request)),
         ]);
+    }
+
+    /**
+     * Solo el dueño de la cuenta decide si Nexus responde en sus otros chats y grupos.
+     */
+    public function updateSettings(Request $request, WhatsappBridge $bridge): JsonResponse
+    {
+        $data = $request->validate(['invocation_enabled' => ['required', 'boolean']]);
+        $userId = $this->userId($request);
+
+        $link = WhatsappLink::query()->firstOrNew([WhatsappLink::USER_ID => $userId]);
+        $link->invocation_enabled = (bool) $data['invocation_enabled'];
+        $link->status ??= WhatsappLink::STATUS_DISCONNECTED;
+        $link->save();
+
+        $bridge->pushSettings($userId, $link->invocation_enabled);
+
+        return response()->json(['invocationEnabled' => $link->invocation_enabled]);
+    }
+
+    /**
+     * Quita a un chat el acceso a los datos de la empresa. Solo sobre los chats propios.
+     */
+    public function revoke(Request $request, int $chat): JsonResponse
+    {
+        $userId = $this->userId($request);
+
+        $record = WhatsappChat::query()
+            ->whereKey($chat)
+            ->where(WhatsappChat::USER_ID, $userId)
+            ->first();
+        abort_if($record === null, 404);
+
+        $record->authorized = false;
+        $record->authorized_at = null;
+        $record->authorized_members = null;
+        $record->save();
+
+        return response()->json(['authorizedChats' => $this->authorizedChats($userId)]);
+    }
+
+    /**
+     * @return list<array{id: int, name: string|null, type: string, everyone: bool, people: int, authorizedAt: string|null}>
+     */
+    private function authorizedChats(int $userId): array
+    {
+        $chats = [];
+
+        $records = WhatsappChat::query()
+            ->where(WhatsappChat::USER_ID, $userId)
+            ->where(fn ($query) => $query->where(WhatsappChat::AUTHORIZED, true)->orWhereNotNull(WhatsappChat::AUTHORIZED_MEMBERS))
+            ->orderByDesc(WhatsappChat::UPDATED_AT)
+            ->get();
+
+        foreach ($records as $chat) {
+            $chats[] = [
+                'id' => $chat->id,
+                'name' => $chat->name,
+                'type' => $chat->type,
+                'everyone' => $chat->authorized,
+                'people' => count($chat->authorized_members ?? []),
+                'authorizedAt' => $chat->authorized_at?->toIso8601String(),
+            ];
+        }
+
+        return $chats;
     }
 
     public function start(Request $request, WhatsappBridge $bridge): JsonResponse

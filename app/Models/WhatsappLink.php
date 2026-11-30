@@ -13,6 +13,8 @@ use Illuminate\Support\Carbon;
  * @property int $user_id
  * @property string $status
  * @property string|null $phone
+ * @property string|null $conversation_id
+ * @property bool $invocation_enabled
  * @property CarbonInterface|null $connected_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -29,6 +31,12 @@ class WhatsappLink extends Model
     public const STATUS = 'status';
 
     public const PHONE = 'phone';
+
+    /** Conversación de Nexus donde se guarda lo que el usuario escribe por WhatsApp. */
+    public const CONVERSATION_ID = 'conversation_id';
+
+    /** El dueño permite invocar a Nexus en otros chats (individuales y grupos). */
+    public const INVOCATION_ENABLED = 'invocation_enabled';
 
     public const CONNECTED_AT = 'connected_at';
 
@@ -53,6 +61,6 @@ class WhatsappLink extends Model
      */
     protected function casts(): array
     {
-        return ['connected_at' => 'datetime'];
+        return ['connected_at' => 'datetime', 'invocation_enabled' => 'boolean'];
     }
 }

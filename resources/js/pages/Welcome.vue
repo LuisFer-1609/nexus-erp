@@ -19,7 +19,8 @@ import {
     X,
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { dashboard, login } from '@/routes';
+import { login } from '@/routes';
+import { home as appHome } from '@/routes/app';
 
 const page = usePage();
 const isLoggedIn = computed(() => Boolean(page.props.auth?.user));
@@ -357,7 +358,7 @@ const faqs = [
                 <div class="flex items-center gap-3">
                     <Link
                         v-if="isLoggedIn"
-                        :href="dashboard()"
+                        :href="appHome()"
                         class="rounded-md bg-[#23c6c8] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1eb1b3]"
                         >Ir al dashboard</Link
                     >
@@ -447,7 +448,7 @@ const faqs = [
                         <div class="mt-10 flex flex-wrap items-center gap-5">
                             <Link
                                 v-if="isLoggedIn"
-                                :href="dashboard()"
+                                :href="appHome()"
                                 class="group inline-flex items-center gap-2 rounded-md bg-[#23c6c8] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#23c6c8]/20 transition-colors hover:bg-[#1eb1b3]"
                             >
                                 Ir al dashboard
@@ -1143,7 +1144,7 @@ const faqs = [
                     </div>
                     <Link
                         v-if="isLoggedIn"
-                        :href="dashboard()"
+                        :href="appHome()"
                         class="group inline-flex shrink-0 items-center gap-2 rounded-md bg-[#23c6c8] px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#1eb1b3]"
                     >
                         Ir al dashboard

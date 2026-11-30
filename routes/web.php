@@ -67,6 +67,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('whatsapp/iniciar', [WhatsappController::class, 'start'])->middleware('throttle:10,1')->name('whatsapp.iniciar');
             Route::get('whatsapp/estado', [WhatsappController::class, 'status'])->middleware('throttle:90,1')->name('whatsapp.estado');
             Route::delete('whatsapp', [WhatsappController::class, 'destroy'])->middleware('throttle:10,1')->name('whatsapp.desvincular');
+            Route::patch('whatsapp/ajustes', [WhatsappController::class, 'updateSettings'])->middleware('throttle:20,1')->name('whatsapp.ajustes');
+            Route::delete('whatsapp/chats/{chat}/acceso', [WhatsappController::class, 'revoke'])->middleware('throttle:30,1')->name('whatsapp.chats.revocar');
             Route::get('conversaciones', [IaConversationController::class, 'index'])->middleware('throttle:60,1')->name('conversaciones.index');
             Route::delete('conversaciones', [IaConversationController::class, 'destroyAll'])->middleware('throttle:10,1')->name('conversaciones.destroyAll');
             Route::get('conversaciones/{conversation}', [IaConversationController::class, 'show'])->middleware('throttle:60,1')->name('conversaciones.show');

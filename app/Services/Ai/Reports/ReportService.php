@@ -25,7 +25,7 @@ class ReportService
     public function __construct(private readonly ChartRenderer $charts) {}
 
     /**
-     * @param  array{title: string, subtitle?: string|null, summary?: string|null, sections: list<array{heading: string, description?: string|null, columns: list<string>, rows: list<list<mixed>>, note?: string|null, chart?: array{type: string, labels: list<string>, values: list<float>}|null}>}  $content
+     * @param  array{title: string, subtitle?: string|null, summary?: string|null, conclusion?: string|null, has_data?: bool, sections: list<array<string, mixed>>}  $content
      */
     public function create(int $companyId, ?int $userId, string $author, array $content): AiReport
     {
@@ -46,6 +46,9 @@ class ReportService
             $chart = $section['chart'] ?? null;
 
             $sections[] = [
+                'kind' => $section['kind'] ?? 'table',
+                'paragraphs' => $section['paragraphs'] ?? [],
+                'bullets' => $section['bullets'] ?? [],
                 'heading' => $section['heading'],
                 'description' => $section['description'] ?? null,
                 'columns' => $columns,
@@ -67,6 +70,9 @@ class ReportService
             'title' => $content['title'],
             'subtitle' => $content['subtitle'] ?? null,
             'summary' => $content['summary'] ?? null,
+            'conclusion' => $content['conclusion'] ?? null,
+            'kindLabel' => ($content['has_data'] ?? true) ? 'Reporte' : 'Documento',
+            'hasData' => (bool) ($content['has_data'] ?? true),
             'company' => $company,
             'author' => $author !== '' ? $author : 'Nexus',
             'generatedAt' => now()->setTimezone((string) config('nexus_ai.report_timezone'))->format('d/m/Y H:i'),
@@ -89,6 +95,7 @@ class ReportService
             AiReport::META => [
                 'sections' => count($sections),
                 'rows' => array_sum(array_map(static fn (array $s): int => count($s['rows']), $sections)),
+                'kind' => ($content['has_data'] ?? true) ? 'reporte' : 'documento',
             ],
         ]);
     }

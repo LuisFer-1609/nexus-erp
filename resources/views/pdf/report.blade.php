@@ -49,6 +49,13 @@
         .chart { page-break-inside: avoid; margin: 10px 0 12px 0; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #ffffff; }
         .chart img { width: 100%; }
         .note { font-size: 8.5px; color: #64748b; margin: 7px 0 0 0; }
+        .prose p { margin: 0 0 8px 13px; font-size: 10px; color: #1e293b; line-height: 1.65; }
+        .prose ul { margin: 2px 0 8px 13px; padding-left: 16px; }
+        .prose li { font-size: 10px; color: #1e293b; line-height: 1.6; margin-bottom: 4px; }
+        .conclusion { page-break-inside: avoid; margin-top: 22px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+        .conclusion h2 { border-left: none; padding-left: 0; }
+        .conclusion p { margin: 4px 0 0 0; font-size: 10.5px; color: #1e293b; line-height: 1.6; }
+        .source { font-size: 8px; color: #94a3b8; margin-top: 18px; }
         .empty { font-size: 9.5px; color: #64748b; padding: 12px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; }
     </style>
 </head>
@@ -64,7 +71,7 @@
     <div class="page-header-line"></div>
     <div class="page-footer">Generado por Nexus · Documento confidencial de {{ $company }}</div>
 
-    <span class="eyebrow">Reporte</span>
+    <span class="eyebrow">{{ $kindLabel ?? 'Reporte' }}</span>
     <h1>{{ $title }}</h1>
     @if (! empty($subtitle))
         <p class="subtitle">{{ $subtitle }}</p>
@@ -104,7 +111,20 @@
                 </div>
             @endif
 
-            @if (empty($section['rows']))
+            @if (($section['kind'] ?? 'table') === 'text')
+                <div class="prose">
+                    @foreach ($section['paragraphs'] as $paragraph)
+                        <p>{!! nl2br(e($paragraph)) !!}</p>
+                    @endforeach
+                    @if (! empty($section['bullets']))
+                        <ul>
+                            @foreach ($section['bullets'] as $bullet)
+                                <li>{{ $bullet }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+            @elseif (empty($section['rows']))
                 <div class="empty">No hay registros para esta sección.</div>
             @else
                 <table class="data">
@@ -132,5 +152,16 @@
             @endif
         </div>
     @endforeach
+
+    @if (! empty($conclusion))
+        <div class="conclusion">
+            <h2>Conclusiones</h2>
+            <p>{!! nl2br(e($conclusion)) !!}</p>
+        </div>
+    @endif
+
+    @if (! empty($hasData))
+        <p class="source">Las tablas y gráficas se calcularon con los datos de {{ $company }} al {{ $generatedAt }}.</p>
+    @endif
 </body>
 </html>

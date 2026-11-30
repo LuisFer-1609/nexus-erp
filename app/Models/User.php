@@ -49,6 +49,19 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     protected $table = self::TABLE;
 
+    /**
+     * Puede usar el área de su empresa (web y WhatsApp): no es administrador de la
+     * plataforma, ya activó su contraseña, tiene rol y su empresa existe y está activa.
+     */
+    public function hasCompanyAccess(): bool
+    {
+        return ! $this->is_platform_admin
+            && $this->password_set_at !== null
+            && $this->company_id !== null
+            && $this->role_id !== null
+            && Company::query()->whereKey($this->company_id)->where(Company::IS_ACTIVE, true)->exists();
+    }
+
     /** @return BelongsTo<Company, $this> */
     public function company(): BelongsTo
     {
