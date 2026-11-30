@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -28,12 +29,35 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
+            'password_set_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
             'two_factor_secret' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
         ];
+    }
+
+    /**
+     * Usuario de una empresa activa identificada por su RFC.
+     */
+    public function forCompany(string $rfc = 'ACM010101AB1', bool $active = true): static
+    {
+        return $this->state(fn () => [
+            'company_id' => DB::table('companies')->insertGetId([
+                'name' => 'Empresa '.$rfc,
+                'rfc' => $rfc,
+                'is_active' => $active,
+            ]),
+        ]);
+    }
+
+    /**
+     * Administrador de la plataforma: no necesita RFC.
+     */
+    public function platformAdmin(): static
+    {
+        return $this->state(fn () => ['is_platform_admin' => true]);
     }
 
     /**

@@ -26,7 +26,11 @@ beforeEach(function () {
 
 function waUser(?int $company = 1): User
 {
-    return User::factory()->create(['company_id' => $company]);
+    // La web exige un rol a los usuarios de empresa.
+    return User::factory()->create([
+        'company_id' => $company,
+        'role_id' => DB::table('roles')->where('name', 'Administrador')->value('id'),
+    ]);
 }
 
 /**

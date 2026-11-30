@@ -25,10 +25,10 @@ class NexusAiDemoSeeder extends Seeder
     {
         $nexusId = (int) (DB::table('companies')->where('name', 'Nexus Interno (Pruebas)')->value('id') ?? 0);
         if ($nexusId === 0) {
-            $nexusId = $this->company('Nexus Interno (Pruebas)', 'Nexus Pruebas Internas S.A. de C.V.', 'Software');
+            $nexusId = $this->company('Nexus Interno (Pruebas)', 'NIP200101AA1', 'Nexus Pruebas Internas S.A. de C.V.', 'Software');
         }
 
-        $auroraId = $this->company('Distribuidora Aurora (Demo)', 'Distribuidora Aurora S.A. de C.V.', 'Comercio');
+        $auroraId = $this->company('Distribuidora Aurora (Demo)', 'DAU200101BB2', 'Distribuidora Aurora S.A. de C.V.', 'Comercio');
 
         $this->seedCompany($nexusId, [
             'areas' => ['RH' => 'Recursos Humanos', 'VTA' => 'Ventas'],
@@ -75,7 +75,7 @@ class NexusAiDemoSeeder extends Seeder
         $this->command?->info('Datos de prueba de Nexus IA listos (2 empresas). Ejecuta: php artisan nexus:ai-sync');
     }
 
-    private function company(string $name, string $businessName, string $business): int
+    private function company(string $name, string $rfc, string $businessName, string $business): int
     {
         $existing = DB::table('companies')->where('name', $name)->value('id');
         if ($existing !== null) {
@@ -85,7 +85,7 @@ class NexusAiDemoSeeder extends Seeder
         return (int) DB::table('companies')->insertGetId([
             'name' => $name,
             'business_name' => $businessName,
-            'rfc' => 'XAXX010101000',
+            'rfc' => $rfc,
             'type_of_business' => $business,
             'mail' => Str::slug($name).'@demo.test',
             'phone' => '8710000000',

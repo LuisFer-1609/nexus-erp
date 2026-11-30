@@ -9,8 +9,8 @@ import {
 } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import NexusChat from '@/components/nexus/NexusChat.vue';
-import NexusMascotLive from '@/components/nexus/NexusMascotLive.vue';
 import NexusConversationList from '@/components/nexus/NexusConversationList.vue';
+import NexusMascotLive from '@/components/nexus/NexusMascotLive.vue';
 import { useNexusChat } from '@/composables/useNexusChat';
 
 const { hasMessages, loading, newConversation } = useNexusChat();

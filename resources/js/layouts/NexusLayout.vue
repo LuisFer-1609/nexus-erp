@@ -1,19 +1,25 @@
 <script setup lang="ts">
-import { Link, usePage } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import {
     Bell,
     Bot,
+    Briefcase,
     Building2,
+    Calendar,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
     Clock3,
     Contact,
+    Globe,
+    Layers,
     LayoutDashboard,
+    ListChecks,
     Menu,
     Search,
     Settings,
     Smartphone,
+    Store,
     UserRound,
     Users,
     WalletCards,
@@ -35,7 +41,11 @@ type NavItem = {
     label: string;
     href: string;
     icon: Component;
+    roles?: string[];
 };
+
+const CRM_ROLES = ['Administrador', 'Marketing'];
+const PAYROLL_ROLES = ['Administrador', 'Recursos Humanos'];
 
 type NavSection = {
     key: 'crm' | 'payroll' | 'ai';
@@ -65,7 +75,16 @@ const initials = computed(() =>
         .join(''),
 );
 
-const companyName = 'Empresa activa';
+const roleName = computed(
+    () => (page.props.auth as { role?: string }).role ?? '',
+);
+const companyName = computed(
+    () => (page.props.auth as { company?: string }).company ?? 'Empresa activa',
+);
+
+const companyRfc = computed(
+    () => (page.props.auth as { company_rfc?: string | null }).company_rfc,
+);
 
 const navSections: NavSection[] = [
     {
@@ -75,13 +94,29 @@ const navSections: NavSection[] = [
         paths: ['/dashboard', '/crm'],
         items: [
             { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-            { label: 'Leads', href: '/crm/leads', icon: Contact },
-            { label: 'Clientes', href: '/crm/clientes', icon: Users },
-            { label: 'Asistente IA', href: '/crm/asistente', icon: Bot },
+            {
+                label: 'Leads',
+                href: '/crm/leads',
+                icon: Contact,
+                roles: CRM_ROLES,
+            },
+            {
+                label: 'Clientes',
+                href: '/crm/clientes',
+                icon: Users,
+                roles: CRM_ROLES,
+            },
+            {
+                label: 'Campañas',
+                href: '/crm/campanas',
+                icon: Contact,
+                roles: CRM_ROLES,
+            },
             {
                 label: 'Configuración',
                 href: '/crm/configuracion',
                 icon: Settings,
+                roles: ['Administrador'],
             },
         ],
     },
@@ -95,13 +130,51 @@ const navSections: NavSection[] = [
                 label: 'Empleados',
                 href: '/pre-nomina/empleados',
                 icon: UserRound,
+                roles: PAYROLL_ROLES,
             },
             {
                 label: 'Asistencias',
                 href: '/pre-nomina/asistencias',
                 icon: Clock3,
+                roles: PAYROLL_ROLES,
+            },
+            {
+                label: 'Pre-nómina',
+                href: '/pre-nomina',
+                icon: WalletCards,
+                roles: PAYROLL_ROLES,
             },
             { label: 'Pre-nómina', href: '/pre-nomina', icon: WalletCards },
+            {
+                label: 'Áreas',
+                href: '/pre-nomina/catalogos/areas',
+                icon: Layers,
+            },
+            {
+                label: 'Puestos',
+                href: '/pre-nomina/catalogos/puestos',
+                icon: Briefcase,
+            },
+            {
+                label: 'Frecuencias',
+                href: '/pre-nomina/catalogos/frecuencias',
+                icon: Calendar,
+            },
+            {
+                label: 'Conceptos',
+                href: '/pre-nomina/catalogos/conceptos',
+                icon: ListChecks,
+            },
+            {
+                label: 'Nacionalidades',
+                href: '/pre-nomina/catalogos/nacionalidades',
+                icon: Globe,
+            },
+            {
+                label: 'Tipos de negocio',
+                href: '/pre-nomina/catalogos/tipos-negocio',
+                icon: Store,
+            },
         ],
     },
     {
@@ -109,9 +182,109 @@ const navSections: NavSection[] = [
         label: 'NEXUS IA',
         icon: Bot,
         paths: ['/ia'],
-        items: [{ label: 'WhatsApp', href: '/ia/whatsapp', icon: Smartphone }],
+        items: [
+            { label: 'Asistente', href: '/ia/asistente', icon: Bot },
+            { label: 'WhatsApp', href: '/ia/whatsapp', icon: Smartphone },
+        ],
     },
 ];
+
+// Secciones y ítems que el rol actual puede ver. Un ítem sin `roles` es visible para todos.
+const visibleNavSections = computed<NavSection[]>(() =>
+    navSections
+        .map((section) => ({
+            ...section,
+            items: section.items.filter(
+                (item) => !item.roles || item.roles.includes(roleName.value),
+            ),
+        }))
+        .filter((section) => section.items.length > 0),
+);
+
+const searchQuery = ref('');
+const searchFocused = ref(false);
+const searchInput = ref<HTMLInputElement | null>(null);
+
+const searchCatalog = computed(() => {
+    const canViewCrm = ['Administrador', 'Marketing'].includes(roleName.value);
+
+    return visibleNavSections.value.flatMap((section) => {
+        let items = section.items;
+
+        if (section.key === 'crm') {
+            items = items.filter(
+                (item) =>
+                    item.href === '/dashboard' ||
+                    (canViewCrm &&
+                        (item.href !== '/crm/configuracion' ||
+                            roleName.value === 'Administrador')),
+            );
+        }
+
+        return items.map((item) => ({
+            ...item,
+            module:
+                section.key === 'crm' && !canViewCrm ? 'Inicio' : section.label,
+        }));
+    });
+});
+
+const normalizeSearch = (value: string): string =>
+    value
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim();
+
+const searchResults = computed(() => {
+    const query = normalizeSearch(searchQuery.value);
+    if (!query) return [];
+
+    const words = query.split(' ');
+    const matches = (text: string) => words.every((word) => text.includes(word));
+    const relevance = (label: string) => {
+        const title = normalizeSearch(label);
+        return title === query ? 2 : Number(matches(title));
+    };
+
+    return searchCatalog.value
+        .filter((item) =>
+            matches(normalizeSearch(`${item.label} ${item.module}`)),
+        )
+        .sort((a, b) => relevance(b.label) - relevance(a.label));
+});
+
+const showSearchResults = computed(
+    () => searchFocused.value && normalizeSearch(searchQuery.value) !== '',
+);
+
+function closeSearch(): void {
+    searchFocused.value = false;
+    searchQuery.value = '';
+}
+
+function openFirstSearchResult(): void {
+    const result = searchResults.value[0];
+    if (result) {
+        closeSearch();
+        router.visit(result.href);
+    }
+}
+
+function onSearchFocusOut(event: FocusEvent): void {
+    if (
+        event.currentTarget instanceof HTMLElement &&
+        !event.currentTarget.contains(event.relatedTarget as Node | null)
+    ) {
+        searchFocused.value = false;
+    }
+}
+
+function dismissSearch(): void {
+    searchInput.value?.focus();
+    closeSearch();
+}
 
 const currentPath = computed(() => page.url.split('?')[0]);
 const routeTransitionDirection = ref<'up' | 'down' | 'left' | 'right'>('up');
@@ -120,11 +293,16 @@ const routeOrder = [
     '/dashboard',
     '/crm/leads',
     '/crm/clientes',
-    '/crm/asistente',
     '/crm/configuracion',
     '/pre-nomina/empleados',
     '/pre-nomina/asistencias',
     '/pre-nomina',
+    '/pre-nomina/catalogos/areas',
+    '/pre-nomina/catalogos/puestos',
+    '/pre-nomina/catalogos/frecuencias',
+    '/pre-nomina/catalogos/conceptos',
+    '/pre-nomina/catalogos/nacionalidades',
+    '/pre-nomina/catalogos/tipos-negocio',
 ];
 
 watch(currentPath, (newPath, oldPath) => {
@@ -160,7 +338,7 @@ watch(currentPath, (newPath, oldPath) => {
 
 // La pantalla del asistente ocupa toda la ventana (sin márgenes) y, al ser el chat
 // completo, el círculo flotante de Nexus se oculta en ella.
-const isAssistantPage = computed(() => currentPath.value === '/crm/asistente');
+const isAssistantPage = computed(() => currentPath.value === '/ia/asistente');
 const showAssistantWidget = computed(() => !isAssistantPage.value);
 
 const isActive = (href: string): boolean => {
@@ -310,7 +488,7 @@ watch(
                 :class="sidebarCollapsed ? 'lg:px-2' : 'px-2.5'"
             >
                 <div
-                    v-for="(section, sectionIndex) in navSections"
+                    v-for="(section, sectionIndex) in visibleNavSections"
                     :key="section.label"
                     class="space-y-1"
                     :class="sectionIndex > 0 ? 'mt-2' : ''"
@@ -484,29 +662,89 @@ watch(
 
                 <div class="flex min-w-0 items-center gap-2.5">
                     <Building2 class="hidden size-4 text-[#23c6c8] sm:block" />
-                    <div class="min-w-0">
+                    <div class="min-w-0" data-test="active-company">
                         <p
                             class="truncate text-sm font-semibold text-slate-900"
                         >
                             {{ companyName }}
                         </p>
                         <p class="truncate text-xs text-slate-500">
-                            Contexto de trabajo
+                            <span
+                                v-if="companyRfc"
+                                class="rounded bg-[#23c6c8]/10 px-1.5 py-0.5 font-semibold text-[#0e7f82]"
+                                >RFC: {{ companyRfc }}</span
+                            >
+                            <template v-else>Sin RFC registrado</template>
                         </p>
                     </div>
                 </div>
 
                 <div class="ml-auto flex items-center gap-3">
-                    <label class="relative hidden md:block">
+                    <form
+                        role="search"
+                        aria-label="Vistas de NexusERP"
+                        class="relative"
+                        @submit.prevent="openFirstSearchResult"
+                        @focusin="searchFocused = true"
+                        @focusout="onSearchFocusOut"
+                        @keydown.esc.prevent.stop="dismissSearch"
+                    >
                         <Search
                             class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400"
+                            aria-hidden="true"
                         />
                         <input
+                            ref="searchInput"
+                            v-model="searchQuery"
                             type="search"
-                            placeholder="Buscar en NexusERP..."
-                            class="h-9 w-[270px] rounded-lg border border-slate-200 bg-slate-50 pr-3 pl-9 text-[13px] text-slate-700 transition outline-none focus:border-[#23c6c8]/70 focus:bg-white focus:ring-2 focus:ring-[#23c6c8]/10"
+                            aria-label="Buscar módulos y vistas"
+                            autocomplete="off"
+                            placeholder="Buscar vistas…"
+                            class="h-9 w-32 rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 text-[13px] text-slate-700 transition outline-none focus:border-[#23c6c8]/70 focus:bg-white focus:ring-2 focus:ring-[#23c6c8]/10 md:w-[270px]"
+                            @input="searchFocused = true"
                         />
-                    </label>
+                        <div
+                            v-if="showSearchResults"
+                            class="absolute top-full right-0 z-10 mt-2 max-h-[60dvh] w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg md:w-full"
+                        >
+                            <ul
+                                v-if="searchResults.length"
+                                aria-label="Resultados"
+                            >
+                                <li
+                                    v-for="item in searchResults"
+                                    :key="item.href"
+                                >
+                                    <Link
+                                        :href="item.href"
+                                        class="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-slate-800 hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-offset-[-2px]"
+                                        @click="closeSearch"
+                                    >
+                                        <component
+                                            :is="item.icon"
+                                            class="size-4 shrink-0 text-slate-500"
+                                            aria-hidden="true"
+                                        />
+                                        <span>
+                                            <span class="block font-medium">
+                                                {{ item.label }}
+                                            </span>
+                                            <span class="block text-xs text-slate-500">
+                                                {{ item.module }}
+                                            </span>
+                                        </span>
+                                    </Link>
+                                </li>
+                            </ul>
+                            <p
+                                v-else
+                                role="status"
+                                class="px-3 py-2 text-sm text-slate-600"
+                            >
+                                No se encontraron vistas.
+                            </p>
+                        </div>
+                    </form>
 
                     <button
                         type="button"
