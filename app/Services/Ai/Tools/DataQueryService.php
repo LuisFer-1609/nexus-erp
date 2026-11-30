@@ -12,6 +12,7 @@ use App\Services\Ai\Schema\TableDefinition;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Ejecuta consultas descritas por el modelo (tabla, filtros, agrupaciones y
@@ -52,7 +53,7 @@ final class DataQueryService
 
     /**
      * @param  array<string, mixed>  $spec
-     * @return array{table: string, columns: list<string>, rows: list<list<mixed>>, truncated: bool}
+     * @return array{table: string, columns: list<string>, rows: list<list<mixed>>, truncated: bool, seconds: list<int>}
      *
      * @throws InvalidToolCallException
      */
@@ -121,7 +122,7 @@ final class DataQueryService
             );
 
             throw new InvalidToolCallException(
-                'La columna «'.(is_string($name) ? $name : '?')."» no existe en {$table->name} o no se puede consultar. Columnas disponibles: ".implode(', ', $available).'.',
+                'La columna «'.(is_string($name) ? $name : '?')."» no existe en {$table->name} o no se puede consultar. Columnas disponibles: ".implode(', ', $available).'.'.$this->nameHint($table),
             );
         }
 
@@ -141,6 +142,16 @@ final class DataQueryService
 
             $column = $this->column($table, $filter['column'] ?? null);
             $operator = strtolower(trim((string) ($filter['op'] ?? '=')));
+            $filter = $this->internalValues($table, $column, $filter);
+            // Una columna que apunta a otra tabla se puede filtrar por nombre («Jorge Hernández») con cualquier operador de igualdad.
+            if ($this->isNameFilter($table, $column, $filter, $operator)) {
+                $this->labelFilter($query, $table, $column, $operator === 'in' || $operator === 'en'
+                    ? $this->list($filter['values'] ?? null, $operator, 100)
+                    : [$this->scalar($filter['value'] ?? null, $operator)]);
+
+                continue;
+            }
+
             $expression = $column->isDateTime() ? $this->expression($this->columnSql($column)) : 't0.'.$column->name;
 
             // Una fecha sin hora contra una columna con hora compara el día completo (en hora local).
@@ -164,7 +175,7 @@ final class DataQueryService
                 'entre', 'between' => $query->whereBetween($expression, $this->between($filter['values'] ?? null)),
                 'es_nulo', 'is_null' => $query->whereNull($expression),
                 'no_es_nulo', 'not_null' => $query->whereNotNull($expression),
-                'etiqueta_contiene', 'label_like' => $this->labelFilter($query, $table, $column, $this->scalar($filter['value'] ?? null, $operator)),
+                'etiqueta_contiene', 'label_like' => $this->labelFilter($query, $table, $column, [$this->scalar($filter['value'] ?? null, $operator)]),
                 default => throw new InvalidToolCallException(
                     "Operador «{$operator}» no válido. Usa: =, !=, >, >=, <, <=, contiene, in, entre, es_nulo, no_es_nulo, etiqueta_contiene.",
                 ),
@@ -192,7 +203,8 @@ final class DataQueryService
      * Filtra una llave foránea por el NOMBRE de lo que referencia (p. ej. el
      * empleado "Ana"), sin que el modelo tenga que conocer los ids.
      */
-    private function labelFilter(Builder $query, TableDefinition $table, ColumnDefinition $column, string $text): void
+    /** @param  list<string>  $texts */
+    private function labelFilter(Builder $query, TableDefinition $table, ColumnDefinition $column, array $texts): void
     {
         $foreign = $table->foreignKeys[$column->name] ?? null;
         if ($foreign === null) {
@@ -201,14 +213,72 @@ final class DataQueryService
 
         $ids = [];
         foreach ($this->labels->labels($foreign['table']) as $id => $label) {
-            if (mb_stripos($label, $text) !== false) {
-                $ids[] = $id;
+            foreach ($texts as $text) {
+                if (self::matchesName($label, $text)) {
+                    $ids[] = $id;
+                    break;
+                }
             }
         }
 
         $ids === []
             ? $query->whereRaw('1 = 0')
             : $query->whereIn('t0.'.$column->name, array_slice($ids, 0, 500));
+    }
+
+    /** @return array<string, string> */
+    private function valueLabels(TableDefinition $table, ColumnDefinition $column): array
+    {
+        return (array) (config('nexus_ai.sync.value_labels')[$table->name.'.'.$column->name] ?? []);
+    }
+
+    /**
+     * Un filtro por «Retardo» se busca con su valor interno («late»).
+     *
+     * @param  array<string, mixed>  $filter
+     * @return array<string, mixed>
+     */
+    private function internalValues(TableDefinition $table, ColumnDefinition $column, array $filter): array
+    {
+        $codes = array_change_key_case(array_flip($this->valueLabels($table, $column)));
+        $toCode = static fn (mixed $v): mixed => is_string($v) ? ($codes[Str::lower(trim($v))] ?? $v) : $v;
+
+        if ($codes !== []) {
+            $filter['value'] = $toCode($filter['value'] ?? null);
+            $filter['values'] = is_array($filter['values'] ?? null) ? array_map($toCode, $filter['values']) : null;
+        }
+
+        return $filter;
+    }
+
+    /** @param  array<string, mixed>  $filter */
+    private function isNameFilter(TableDefinition $table, ColumnDefinition $column, array $filter, string $operator): bool
+    {
+        if (! isset($table->foreignKeys[$column->name]) || ! in_array($operator, ['=', 'contiene', 'like', 'in', 'en'], true)) {
+            return false;
+        }
+
+        $values = in_array($operator, ['in', 'en'], true) ? (array) ($filter['values'] ?? []) : [$filter['value'] ?? null];
+
+        return array_filter($values, static fn (mixed $v): bool => is_string($v) && trim($v) !== '' && ! is_numeric($v)) !== [];
+    }
+
+    /** Todas las palabras del texto aparecen en el nombre, sin importar acentos, mayúsculas ni orden. */
+    private static function matchesName(string $label, string $text): bool
+    {
+        $plain = static fn (string $s): string => Str::lower(Str::ascii($s));
+        $label = $plain($label);
+        $words = preg_split('/\s+/', trim($plain($text)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return $words !== [] && array_filter($words, static fn (string $w): bool => ! str_contains($label, $w)) === [];
+    }
+
+    /** Columnas por las que se puede buscar a una persona o catálogo por su nombre. */
+    private function nameHint(TableDefinition $table): string
+    {
+        $foreign = array_keys($table->foreignKeys);
+
+        return $foreign === [] ? '' : ' Para buscar por nombre filtra con «etiqueta_contiene» en: '.implode(', ', $foreign).'.';
     }
 
     private function scalar(mixed $value, string $operator): string
@@ -288,7 +358,7 @@ final class DataQueryService
     }
 
     /**
-     * @return list<array{sql: string, alias: string}>
+     * @return list<array{sql: string, alias: string, seconds: bool}>
      */
     private function parseAggregates(TableDefinition $table, mixed $items): array
     {
@@ -328,7 +398,12 @@ final class DataQueryService
             }
 
             $alias = preg_replace('/[^a-z0-9_]/', '', strtolower((string) ($item['alias'] ?? ''))) ?: $default;
-            $parsed[] = ['sql' => $sql, 'alias' => mb_substr($alias, 0, 40)];
+            $parsed[] = [
+                'sql' => $sql,
+                'alias' => mb_substr($alias, 0, 40),
+                // La suma o el promedio de una duración sigue siendo una duración; contarla, no.
+                'seconds' => str_ends_with($columnName, '_seconds') && in_array($function, ['sum', 'avg', 'min', 'max'], true),
+            ];
         }
 
         return $parsed;
@@ -336,15 +411,15 @@ final class DataQueryService
 
     /**
      * @param  list<array{expr: string, alias: string, column: ColumnDefinition, bucketed: bool}>  $groupBy
-     * @param  list<array{sql: string, alias: string}>  $aggregates
-     * @return array{table: string, columns: list<string>, rows: list<list<mixed>>, truncated: bool}
+     * @param  list<array{sql: string, alias: string, seconds: bool}>  $aggregates
+     * @return array{table: string, columns: list<string>, rows: list<list<mixed>>, truncated: bool, seconds: list<int>}
      */
     private function aggregated(Builder $query, TableDefinition $table, array $groupBy, array $aggregates, mixed $orderBy, int $limit): array
     {
         $grammar = DB::getQueryGrammar();
 
         if ($aggregates === []) {
-            $aggregates = [['sql' => 'count(*)', 'alias' => 'total']];
+            $aggregates = [['sql' => 'count(*)', 'alias' => 'total', 'seconds' => false]];
         }
 
         $query->select([]);
@@ -398,11 +473,18 @@ final class DataQueryService
             $output[] = $line;
         }
 
-        return ['table' => $table->name, 'columns' => $aliases, 'rows' => $output, 'truncated' => $truncated];
+        $seconds = [];
+        foreach (array_values($aggregates) as $i => $aggregate) {
+            if ($aggregate['seconds']) {
+                $seconds[] = count($groupBy) + $i;
+            }
+        }
+
+        return ['table' => $table->name, 'columns' => $aliases, 'rows' => $output, 'truncated' => $truncated, 'seconds' => $seconds];
     }
 
     /**
-     * @return array{table: string, columns: list<string>, rows: list<list<mixed>>, truncated: bool}
+     * @return array{table: string, columns: list<string>, rows: list<list<mixed>>, truncated: bool, seconds: list<int>}
      */
     private function listing(Builder $query, TableDefinition $table, mixed $requested, mixed $orderBy, int $limit): array
     {
@@ -416,7 +498,7 @@ final class DataQueryService
         } else {
             foreach ($table->columns as $column) {
                 if (! $column->isPrimary && ! self::isAudit($column->name) && $column->name !== (string) config('nexus_ai.sync.tenant_column')
-                    && $this->policy->isQueryable($column) && count($columns) < 8) {
+                    && $this->policy->isQueryable($column) && count($columns) < 14) {
                     $columns[] = $column;
                 }
             }
@@ -457,6 +539,7 @@ final class DataQueryService
             'columns' => array_map(static fn (ColumnDefinition $c): string => $c->name, $columns),
             'rows' => $output,
             'truncated' => $truncated,
+            'seconds' => array_keys(array_filter($columns, static fn (ColumnDefinition $c): bool => str_ends_with($c->name, '_seconds'))),
         ];
     }
 
@@ -471,6 +554,11 @@ final class DataQueryService
     {
         if ($value === null) {
             return null;
+        }
+
+        $label = is_string($value) ? ($this->valueLabels($table, $column)[$value] ?? null) : null;
+        if ($label !== null) {
+            return $label;
         }
 
         if ($column->isBoolean()) {
@@ -492,5 +580,36 @@ final class DataQueryService
         }
 
         return $value;
+    }
+
+    /**
+     * Filas con las duraciones escritas («1 h 20 min 5 s»), para leerlas sin hacer cuentas.
+     *
+     * @param  array{rows: list<list<mixed>>, seconds: list<int>}  $result
+     * @return list<list<mixed>>
+     */
+    public static function readableRows(array $result): array
+    {
+        return array_map(static function (array $row) use ($result): array {
+            foreach ($result['seconds'] as $index) {
+                if (is_numeric($row[$index] ?? null)) {
+                    $row[$index] = self::duration((int) round((float) $row[$index]));
+                }
+            }
+
+            return $row;
+        }, $result['rows']);
+    }
+
+    private static function duration(int $seconds): string
+    {
+        $parts = [];
+        foreach ([[intdiv($seconds, 3600), 'h'], [intdiv($seconds % 3600, 60), 'min'], [$seconds % 60, 's']] as [$amount, $unit]) {
+            if ($amount > 0) {
+                $parts[] = "{$amount} {$unit}";
+            }
+        }
+
+        return $parts === [] ? '0 s' : implode(' ', $parts);
     }
 }

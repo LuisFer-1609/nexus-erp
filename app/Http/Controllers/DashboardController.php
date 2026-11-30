@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TimeCheck;
 use App\Models\User;
+use App\Services\TimeCheckAttendanceSync;
 use App\Support\ActiveCompany;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
@@ -39,6 +40,7 @@ class DashboardController extends Controller
             'leadStats' => $canViewCrm ? $this->leadStats($companyId, $start, $end->copy()->addDay()) : null,
             'timeCheckShortcut' => [
                 'nextIsEntry' => $lastCheck === null ? true : ! $lastCheck->is_entry,
+                'linked' => $user instanceof User && app(TimeCheckAttendanceSync::class)->resolveEmployee($user) !== null,
                 'lastCheck' => $lastCheck !== null ? ChecadasController::serialize($lastCheck) : null,
             ],
         ]);
