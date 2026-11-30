@@ -12,7 +12,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -65,23 +65,8 @@ class ChecadasController extends Controller
             ? $sync->scheduleForDate($linked, CarbonImmutable::now($tz))
             : null;
 
-        $availableEmployees = $user->company_id !== null
-            ? Employee::query()
-                ->with(['user', 'area', 'position'])
-                ->where('status', 'activo')
-                ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, (int) $user->company_id))
-                ->orderBy(Employee::CODE)
-                ->get()
-                ->map(fn (Employee $emp): array => [
-                    'id' => (int) $emp->id,
-                    'code' => (string) ($emp->code ?? ''),
-                    'name' => trim($emp->user->name.' '.($emp->user->last_name ?? '')),
-                    'area' => (string) ($emp->area->name ?? ''),
-                    'position' => (string) ($emp->position->name ?? ''),
-                ])
-                ->values()
-                ->all()
-            : [];
+        $canManageLinks = self::canManageLinks($user);
+        [$availableEmployees, $accounts] = $canManageLinks ? $this->linkOptions((int) $user->company_id) : [[], []];
 
         return Inertia::render('Checadas', [
             'nextIsEntry' => $nextIsEntry,
@@ -103,7 +88,9 @@ class ChecadasController extends Controller
                     'end' => $todaySchedule->check_out_time ? substr($todaySchedule->check_out_time, 0, 5) : null,
                 ] : null,
             ] : null,
+            'canManageLinks' => $canManageLinks,
             'availableEmployees' => $availableEmployees,
+            'accounts' => $accounts,
         ]);
     }
 
@@ -120,6 +107,16 @@ class ChecadasController extends Controller
             'latitude.required' => 'No se recibió la latitud de tu ubicación.',
             'longitude.required' => 'No se recibió la longitud de tu ubicación.',
         ]);
+
+        // Una checada sin empleado no llega a Asistencias: no se permite.
+        if ($sync->resolveEmployee($user) === null) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Tu cuenta no está vinculada a un empleado. Pide a Recursos Humanos o al administrador que la vincule para poder checar.',
+            ]);
+
+            return back();
+        }
 
         $accuracy = isset($validated['accuracy_meters']) ? round((float) $validated['accuracy_meters'], 2) : null;
         $withinMargin = $accuracy === null ? true : $accuracy <= TimeCheck::MARGIN_METERS;
@@ -146,7 +143,8 @@ class ChecadasController extends Controller
                 'within_margin' => $withinMargin,
             ]);
 
-            $attendance = $sync->sync($check, $user);
+            // La checada actual y las anteriores que aún no estaban en Asistencias.
+            $attendance = $sync->syncPending($user);
 
             return ['check' => $check, 'attendance' => $attendance];
         });
@@ -154,7 +152,8 @@ class ChecadasController extends Controller
         $created = $result['check'];
         $attendance = $result['attendance'];
         $tz = (string) config('nexus_ai.report_timezone', 'America/Mexico_City');
-        $hora = $created->checked_at->setTimezone($tz)->format('H:i');
+        $local = $created->checked_at->setTimezone($tz);
+        $hora = $local->format('g:i').($local->hour < 12 ? ' a.m.' : ' p.m.');
         $tipo = $created->is_entry ? 'Entrada' : 'Salida';
 
         $extraNote = '';
@@ -166,46 +165,110 @@ class ChecadasController extends Controller
             }
         }
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => "{$tipo} registrada a las {$hora}{$extraNote}"]);
+
+        return back();
+    }
+
+    /** Vincula una cuenta de la empresa con un empleado. Solo Administrador o Recursos Humanos. */
+    public function linkEmployee(Request $request, TimeCheckAttendanceSync $sync): RedirectResponse
+    {
+        $manager = $request->user();
+        abort_unless($manager instanceof User && self::canManageLinks($manager), 403);
+        $companyId = (int) $manager->company_id;
+
+        $validated = $request->validate([
+            'user_id' => ['required', 'integer'],
+            'employee_id' => ['nullable', 'integer'],
+        ]);
+
+        $account = User::query()
+            ->whereKey((int) $validated['user_id'])
+            ->where(User::COMPANY_ID, $companyId)
+            ->where('is_platform_admin', false)
+            ->where('is_support', false)
+            ->first();
+        abort_if($account === null, 404);
+
+        $employeeId = isset($validated['employee_id']) ? (int) $validated['employee_id'] : null;
+        if ($employeeId !== null) {
+            $belongs = Employee::query()
+                ->whereKey($employeeId)
+                ->where(Employee::STATUS, 'activo')
+                ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, $companyId))
+                ->exists();
+            abort_unless($belongs, 404);
+
+            $takenBy = User::query()->where(User::EMPLOYEE_ID, $employeeId)->whereKeyNot($account->id)->value('name');
+            if ($takenBy !== null) {
+                throw ValidationException::withMessages(['employee_id' => "Ese empleado ya está vinculado a la cuenta de {$takenBy}."]);
+            }
+        }
+
+        $account->forceFill([User::EMPLOYEE_ID => $employeeId])->save();
+
+        // Si esa cuenta tenía checadas que aún no estaban en Asistencias, se registran.
+        $backfilled = 0;
+        if ($employeeId !== null) {
+            $backfilled = TimeCheck::query()->where('user_id', $account->id)->whereNull('attendance_id')->count();
+            DB::transaction(fn () => $sync->syncPending($account));
+        }
+
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => "{$tipo} registrada a las {$hora}{$extraNote}.",
+            'message' => $employeeId !== null
+                ? "Cuenta de {$account->name} vinculada con el empleado."
+                    .($backfilled > 0 ? " Se registraron {$backfilled} checada(s) anteriores en Asistencias." : '')
+                : "Se desvinculó el empleado de la cuenta de {$account->name}.",
         ]);
 
         return back();
     }
 
-    public function linkEmployee(Request $request): RedirectResponse
+    public static function canManageLinks(User $user): bool
     {
-        $user = $request->user();
-        abort_unless($user instanceof User, 401);
+        return $user->company_id !== null && in_array($user->role?->name, ['Administrador', 'Recursos Humanos'], true);
+    }
 
-        $validated = $request->validate([
-            'employee_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('employees', 'id')->where(fn ($q) => $q->whereNull('deleted_at')),
-            ],
-        ]);
+    /**
+     * Empleados activos y cuentas de la empresa, para vincularlos.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private function linkOptions(int $companyId): array
+    {
+        $employees = Employee::query()
+            ->with(['user', 'area', 'position'])
+            ->where(Employee::STATUS, 'activo')
+            ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, $companyId))
+            ->orderBy(Employee::CODE)
+            ->get()
+            ->map(fn (Employee $emp): array => [
+                'id' => (int) $emp->id,
+                'code' => (string) ($emp->code ?? ''),
+                'name' => trim($emp->user->name.' '.($emp->user->last_name ?? '')),
+                'area' => (string) ($emp->area->name ?? ''),
+                'position' => (string) ($emp->position->name ?? ''),
+            ])
+            ->values()
+            ->all();
 
-        $employeeId = $validated['employee_id'] ?? null;
-        if ($employeeId !== null && $user->company_id !== null) {
-            $belongs = Employee::query()
-                ->whereKey((int) $employeeId)
-                ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, (int) $user->company_id))
-                ->exists();
-            abort_unless($belongs, 404);
-        }
+        $accounts = User::query()
+            ->where(User::COMPANY_ID, $companyId)
+            ->where('is_platform_admin', false)
+            ->where('is_support', false)
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', User::EMPLOYEE_ID])
+            ->map(fn (User $u): array => [
+                'id' => (int) $u->id,
+                'name' => (string) $u->name,
+                'email' => (string) $u->email,
+                'employee_id' => $u->employee_id !== null ? (int) $u->employee_id : null,
+            ])
+            ->values()
+            ->all();
 
-        $user->forceFill([User::EMPLOYEE_ID => $employeeId !== null ? (int) $employeeId : null])->save();
-
-        Inertia::flash('toast', [
-            'type' => 'success',
-            'message' => $employeeId !== null
-                ? 'Cuenta vinculada con el empleado para registrar asistencias, retardos y horas extra.'
-                : 'Se desvinculó el empleado de tu cuenta.',
-        ]);
-
-        return back();
+        return [$employees, $accounts];
     }
 
     /**
@@ -251,12 +314,7 @@ class ChecadasController extends Controller
             'attendance' => $attendance !== null ? [
                 'id' => (int) $attendance->id,
                 'status' => (string) $attendance->status,
-                'status_label' => match ($attendance->status) {
-                    'late', 'retardo' => 'Retardo',
-                    'absent', 'falta' => 'Falta',
-                    'day_off' => 'Descanso',
-                    default => 'A tiempo',
-                },
+                'status_label' => Attendance::statusLabel($attendance->status),
                 'late_minutes' => (int) $attendance->late_minutes,
                 'overtime_hours' => (float) $attendance->overtime_hours,
                 'expected_check_in' => $attendance->expected_check_in ? substr($attendance->expected_check_in, 0, 5) : null,

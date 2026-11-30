@@ -20,7 +20,7 @@ class PreNominaService
     /**
      * Obtiene los períodos y el desglose de pre-nómina EXCLUSIVAMENTE desde la base de datos.
      */
-    public function getPayrollData(?string $periodId = null, ?string $frequency = null): array
+    public function getPayrollData(int $companyId, ?string $periodId = null, ?string $frequency = null): array
     {
         try {
             $frequencies = [
@@ -43,6 +43,7 @@ class PreNominaService
             }
 
             $periodQuery = PayrollPeriod::query()
+                ->where('company_id', $companyId)
                 ->whereNull(PayrollPeriod::DELETED_AT)
                 ->orderByDesc(PayrollPeriod::START_DATE);
 
@@ -98,7 +99,7 @@ class PreNominaService
                 }
             }
 
-            $rows = $this->buildPayrollRows((int) $selectedMeta['id']);
+            $rows = $this->buildPayrollRows($companyId, (int) $selectedMeta['id']);
             $summary = $this->summarizeRows($rows);
 
             return [
@@ -129,10 +130,22 @@ class PreNominaService
         }
     }
 
+    public function ownsPeriod(int $companyId, int $periodId): bool
+    {
+        return PayrollPeriod::query()->whereKey($periodId)->where('company_id', $companyId)->exists();
+    }
+
+    public function ownsPayroll(int $companyId, int $payrollId): bool
+    {
+        $periodId = Payroll::query()->whereKey($payrollId)->value(Payroll::PAYROLL_PERIOD_ID);
+
+        return $periodId !== null && $this->ownsPeriod($companyId, (int) $periodId);
+    }
+
     /**
      * Guarda un ajuste manual por concepto persistiendo en la tabla payrolls y payroll_details.
      */
-    public function saveAdjustment(int $payrollId, array $data): bool
+    public function saveAdjustment(int $companyId, int $payrollId, array $data): bool
     {
         try {
             DB::beginTransaction();
@@ -171,7 +184,7 @@ class PreNominaService
             if (!empty($data['adjustmentReason']) || !empty($data['customDeductions']) || !empty($data['bonus'])) {
                 $conceptId = 1; // Concepto estándar o bono
                 try {
-                    $firstConcept = PayrollConcept::query()->first();
+                    $firstConcept = PayrollConcept::query()->where('company_id', $companyId)->first();
                     if ($firstConcept) {
                         $conceptId = (int) $firstConcept->getAttribute(PayrollConcept::ID);
                     }
@@ -249,7 +262,7 @@ class PreNominaService
     /**
      * Crea un nuevo período de pre-nómina en la base de datos y genera sus registros de nómina.
      */
-    public function createPeriod(array $data): ?int
+    public function createPeriod(int $companyId, array $data): ?int
     {
         try {
             DB::beginTransaction();
@@ -261,7 +274,6 @@ class PreNominaService
                 elseif (str_contains($freqName, 'mens')) $frequencyId = 3;
             }
 
-            $companyId = 1;
             $period = new PayrollPeriod();
             $period->forceFill([
                 'company_id' => $companyId,
@@ -275,8 +287,9 @@ class PreNominaService
 
             $periodId = (int) $period->getAttribute('id');
 
-            // Crear registros de nómina iniciales para todos los empleados activos o existentes
+            // Crear registros de nómina iniciales para todos los empleados activos de la empresa
             $activeEmployees = Employee::query()
+                ->whereHas('user', fn ($q) => $q->where('company_id', $companyId))
                 ->where(function ($q) {
                     $q->where('status', 'activo')->orWhere('status', '1')->orWhereNull('status');
                 })
@@ -335,15 +348,17 @@ class PreNominaService
     /**
      * Construye las filas de pre-nómina para un período específico consultando la BD.
      */
-    private function buildPayrollRows(int $periodId): array
+    private function buildPayrollRows(int $companyId, int $periodId): array
     {
         $employees = Employee::query()
             ->with('user')
+            ->whereHas('user', fn ($q) => $q->where('company_id', $companyId))
             ->whereNull(Employee::DELETED_AT)
             ->get()
             ->keyBy(Employee::ID);
 
         $areaMap = Area::query()
+            ->where('company_id', $companyId)
             ->whereNull(Area::DELETED_AT)
             ->pluck(Area::NAME, Area::ID)
             ->all();
