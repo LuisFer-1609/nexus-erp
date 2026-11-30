@@ -232,3 +232,68 @@ test('si el modelo devuelve vacío se responde que no hay información en lugar 
 
     expect($result->answer)->toBe(NexusAssistant::NO_INFO)->and($result->grounded)->toBeFalse();
 });
+
+test('si el usuario pidió una gráfica, un reporte de datos sin gráfica no se genera y se le pide al modelo agregarla', function () {
+    $this->mock(Retriever::class)->shouldReceive('retrieve')->once()->andReturn([fakeChunk('[leads #1]')]);
+    $calls = [];
+    $artifact = ['type' => 'report', 'id' => 'abc', 'title' => 'Leads', 'url' => '/ia/reportes/abc', 'size' => 10];
+    fakeToolbox(function (string $name, array $args) use (&$calls, $artifact) {
+        $calls[] = $args;
+
+        return new ToolOutcome(['reporte_listo' => true, 'graficas' => 1], artifacts: [$artifact]);
+    });
+    $section = ['titulo' => 'Por etapa', 'consulta' => ['tabla' => 'leads']];
+    $chart = ['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1];
+    Http::fake(['generativelanguage.googleapis.com/*' => Http::sequence()
+        ->push(modelCall('generar_reporte_pdf', ['titulo' => 'Leads', 'secciones' => [$section]]))
+        ->push(modelCall('generar_reporte_pdf', ['titulo' => 'Leads', 'secciones' => [$section + ['grafica' => $chart]]]))
+        ->push(modelText('Listo.'))]);
+
+    $result = app(NexusAssistant::class)->ask(1, 'Dame un PDF graficado de los leads por etapa');
+
+    $second = Http::recorded()[1][0]->data();
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['secciones'][0])->toHaveKey('grafica')
+        ->and($second['contents'][2]['parts'][0]['functionResponse']['response']['error'])->toContain('pidió una gráfica')
+        ->and($result->artifacts)->toBe([$artifact]);
+});
+
+test('un documento sin datos o un pedido sin gráfica no exigen gráfica', function (string $question, array $section) {
+    $this->mock(Retriever::class)->shouldReceive('retrieve')->once()->andReturn([fakeChunk('[leads #1]')]);
+    $calls = 0;
+    fakeToolbox(function () use (&$calls) {
+        $calls++;
+
+        return new ToolOutcome(['reporte_listo' => true]);
+    });
+    Http::fake(['generativelanguage.googleapis.com/*' => Http::sequence()
+        ->push(modelCall('generar_reporte_pdf', ['titulo' => 'X', 'secciones' => [$section]]))
+        ->push(modelText('Listo.'))]);
+
+    app(NexusAssistant::class)->ask(1, $question);
+
+    expect($calls)->toBe(1);
+})->with([
+    'pide gráfica pero es texto' => ['Hazme un documento de qué gráficas existen', ['titulo' => 'A', 'tipo' => 'texto', 'parrafos' => ['x']]],
+    'pide sin gráfica' => ['Dame un reporte de leads sin gráfica', ['titulo' => 'A', 'consulta' => ['tabla' => 'leads']]],
+    'no menciona gráfica' => ['Dame un reporte de leads', ['titulo' => 'A', 'consulta' => ['tabla' => 'leads']]],
+]);
+
+test('si el PDF no se generó, Nexus no puede decir que está listo', function () {
+    $this->mock(Retriever::class)->shouldReceive('retrieve')->once()->andReturn([fakeChunk('[leads #1]')]);
+    fakeToolbox(fn () => new ToolOutcome(['error' => 'La sección 1 necesita su «consulta».']));
+    Http::fake(['generativelanguage.googleapis.com/*' => Http::sequence()
+        ->push(modelCall('generar_reporte_pdf', ['titulo' => 'Leads', 'secciones' => [['titulo' => 'A', 'tipo' => 'datos']]]))
+        ->push(modelText('He generado el reporte. Puedes descargarlo desde la tarjeta.'))]);
+
+    $result = app(NexusAssistant::class)->ask(1, 'Hazme un reporte de leads');
+
+    expect($result->answer)->toBe(NexusAssistant::REPORT_FAILED)->and($result->artifacts)->toBe([]);
+});
+
+test('una gráfica escrita dentro de la consulta se respeta y no se pierde', function () {
+    $section = ['titulo' => 'A', 'consulta' => ['tabla' => 'leads', 'grafica' => ['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1]]];
+
+    expect(Toolbox::chartSpec($section))->toBe(['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1])
+        ->and(Toolbox::chartSpec(['titulo' => 'B', 'consulta' => ['tabla' => 'leads']]))->toBeNull();
+});

@@ -101,25 +101,30 @@ class Toolbox
             ],
             [
                 'name' => 'generar_reporte_pdf',
-                'description' => 'Genera un reporte PDF con la plantilla de Nexus. Cada sección lleva su propia consulta y el sistema pone los datos reales: tú NO copies cifras. El PDF aparece como tarjeta de descarga en el chat.',
+                'description' => 'Genera un documento PDF profesional con la plantilla de Nexus. Sirve tanto para reportes con datos de la empresa como para documentos escritos (novedades, guías, explicaciones, propuestas). Cada sección es de un solo tipo: «datos» (lleva «consulta» y el sistema pone las cifras reales), «texto» (párrafos y/o puntos que redactas tú) o «novedades» (el sistema inserta las novedades reales de la plataforma). Usa secciones de datos SOLO si lo que se pide son datos de la empresa: nunca metas consultas, tablas ni gráficas para rellenar un documento que no las pide. El PDF aparece como tarjeta de descarga en el chat.',
                 'parameters' => [
                     'type' => 'OBJECT',
                     'properties' => [
-                        'titulo' => ['type' => 'STRING', 'description' => 'Título del reporte.'],
+                        'titulo' => ['type' => 'STRING', 'description' => 'Título claro y específico del documento.'],
                         'subtitulo' => ['type' => 'STRING', 'description' => 'Periodo o alcance, por ejemplo «Noviembre de 2026». Opcional.'],
+                        'introduccion' => ['type' => 'STRING', 'description' => 'Uno o dos párrafos breves: de qué trata el documento y para qué sirve. Sin cifras de la empresa (esas van en secciones de datos). Opcional pero recomendada.'],
                         'secciones' => [
                             'type' => 'ARRAY',
-                            'description' => 'Secciones del reporte (máximo 8).',
+                            'description' => 'Secciones en orden lógico (máximo 8).',
                             'items' => [
                                 'type' => 'OBJECT',
                                 'properties' => [
                                     'titulo' => ['type' => 'STRING', 'description' => 'Encabezado de la sección.'],
-                                    'descripcion' => ['type' => 'STRING', 'description' => 'Qué muestra la sección, sin cifras. Opcional.'],
-                                    'encabezados' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING'], 'description' => 'Encabezados de las columnas EN ESPAÑOL, en el mismo orden y cantidad que las columnas del resultado (primero las de agrupación y luego las agregaciones). Opcional pero recomendado.'],
-                                    'consulta' => ['type' => 'OBJECT', 'properties' => $this->queryProperties(), 'required' => ['tabla']],
+                                    'tipo' => ['type' => 'STRING', 'description' => 'datos, texto o novedades.'],
+                                    'descripcion' => ['type' => 'STRING', 'description' => 'Una línea que explica qué muestra la sección, sin cifras. Opcional.'],
+                                    'parrafos' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING'], 'description' => 'Solo tipo texto: párrafos redactados con claridad.'],
+                                    'puntos' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING'], 'description' => 'Solo tipo texto: lista de puntos breves.'],
+                                    'limite' => ['type' => 'INTEGER', 'description' => 'Solo tipo novedades: cuántas novedades incluir (por defecto 12).'],
+                                    'encabezados' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING'], 'description' => 'Solo tipo datos: encabezados EN ESPAÑOL, en el mismo orden y cantidad que las columnas del resultado (primero las de agrupación y luego las agregaciones).'],
+                                    'consulta' => ['type' => 'OBJECT', 'properties' => $this->queryProperties(), 'required' => ['tabla'], 'description' => 'Solo tipo datos.'],
                                     'grafica' => [
                                         'type' => 'OBJECT',
-                                        'description' => 'Gráfica opcional de la sección. Úsala cuando comparar categorías o ver una tendencia aporte claridad. Los valores los calcula el sistema a partir de las columnas indicadas.',
+                                        'description' => 'Va dentro de la sección, al mismo nivel que «consulta» (no dentro de «consulta»). Solo tipo datos y solo si aporta: comparar al menos 2 categorías o ver una tendencia de una magnitud real (conteos, totales, promedios). Nunca grafiques identificadores ni códigos. Los valores los calcula el sistema.',
                                         'properties' => [
                                             'tipo' => ['type' => 'STRING', 'description' => 'barras (comparar), lineas (tendencia en el tiempo), pastel o dona (proporciones de un total).'],
                                             'columna_etiqueta' => ['type' => 'INTEGER', 'description' => 'Índice (desde 0) de la columna con las categorías o nombres.'],
@@ -128,9 +133,10 @@ class Toolbox
                                         'required' => ['tipo', 'columna_etiqueta', 'columna_valor'],
                                     ],
                                 ],
-                                'required' => ['titulo', 'consulta'],
+                                'required' => ['titulo'],
                             ],
                         ],
+                        'conclusion' => ['type' => 'STRING', 'description' => 'Cierre breve: conclusiones o siguientes pasos, solo si se desprenden de lo que muestra el documento. No repitas la introducción ni inventes cifras. Opcional.'],
                     ],
                     'required' => ['titulo', 'secciones'],
                 ],
@@ -171,6 +177,10 @@ class Toolbox
      */
     public function execute(string $name, array $args): ToolOutcome
     {
+        if (! in_array($name, array_column($this->allDeclarations(), 'name'), true)) {
+            return new ToolOutcome(['error' => "Herramienta desconocida: {$name}."]);
+        }
+
         // Segunda barrera: aunque el modelo pida una herramienta que no se le declaró, no se ejecuta.
         if (! in_array($name, $this->access->tools(), true)) {
             return new ToolOutcome(['error' => 'No tienes permiso para usar esa herramienta en esta conversación.']);
@@ -212,61 +222,216 @@ class Toolbox
     }
 
     /**
+     * Arma el documento PDF. Las cifras de las secciones de datos y la lista de novedades
+     * las pone el sistema; el modelo solo redacta los textos y elige qué consultar.
+     *
      * @param  array<string, mixed>  $args
      */
     private function generarReporte(array $args): ToolOutcome
     {
-        $title = trim((string) ($args['titulo'] ?? ''));
+        $title = $this->cleanText($args['titulo'] ?? '', 200);
         $rawSections = $args['secciones'] ?? [];
 
         if ($title === '' || ! is_array($rawSections) || $rawSections === []) {
-            throw new InvalidToolCallException('El reporte necesita «titulo» y al menos una sección con su «consulta».');
+            throw new InvalidToolCallException('El documento necesita «titulo» y al menos una sección.');
         }
 
         $sections = [];
+        $empty = [];
         foreach (array_slice(array_values($rawSections), 0, ReportService::MAX_SECTIONS) as $index => $section) {
-            $query = is_array($section) ? ($section['consulta'] ?? null) : null;
-            if (! is_array($query)) {
-                throw new InvalidToolCallException('La sección '.($index + 1).' necesita su «consulta».');
+            if (! is_array($section)) {
+                throw new InvalidToolCallException('La sección '.($index + 1).' no es válida.');
             }
 
-            $result = $this->data()->run($this->companyId, $this->toSpec($query));
-
-            // Encabezados en español propuestos por el modelo, solo si encajan con las columnas reales.
-            $headers = is_array($section['encabezados'] ?? null)
-                ? array_map(static fn (mixed $h): string => trim((string) $h), array_values($section['encabezados']))
-                : [];
-            $usable = count($headers) === count($result['columns']) && ! in_array('', $headers, true);
-
-            $sections[] = [
-                'heading' => trim((string) ($section['titulo'] ?? '')) ?: 'Sección '.($index + 1),
-                'description' => isset($section['descripcion']) ? trim((string) $section['descripcion']) : null,
-                'columns' => $usable ? $headers : $result['columns'],
-                'rows' => $result['rows'],
-                'note' => $result['truncated'] ? 'Se muestran las primeras '.count($result['rows']).' filas; hay más registros que coinciden.' : null,
-                'chart' => $this->chartFor(is_array($section) ? ($section['grafica'] ?? null) : null, $result),
+            $number = $index + 1;
+            $heading = $this->cleanText($section['titulo'] ?? '', 160) ?: 'Sección '.$number;
+            $base = [
+                'heading' => $heading,
+                'description' => $this->cleanText($section['descripcion'] ?? '', 300) ?: null,
             ];
+
+            $built = match ($this->sectionKind($section, $number)) {
+                'texto' => $this->textSection($section, $number),
+                'novedades' => $this->updatesSection($section),
+                default => $this->dataSection($section),
+            };
+
+            if ($built['kind'] === 'table' && $built['rows'] === []) {
+                $empty[] = $heading;
+            }
+
+            $sections[] = $base + $built;
         }
 
-        $totalRows = array_sum(array_map(static fn (array $s): int => count($s['rows']), $sections));
+        $hasData = in_array(true, array_map(static fn (array $s): bool => $s['from_data'], $sections), true);
 
         $report = $this->reports->create($this->companyId, $this->userId, $this->userName, [
             'title' => $title,
-            'subtitle' => isset($args['subtitulo']) ? trim((string) $args['subtitulo']) : null,
-            // El resumen lo calcula el sistema: el modelo nunca escribe cifras del reporte.
-            'summary' => 'Este reporte incluye '.count($sections).' sección(es) con '.$totalRows.' registro(s), calculados con los datos actuales de la empresa.',
+            'subtitle' => $this->cleanText($args['subtitulo'] ?? '', 200) ?: null,
+            'summary' => $this->cleanText($args['introduccion'] ?? '', 1500) ?: null,
+            'conclusion' => $this->cleanText($args['conclusion'] ?? '', 1500) ?: null,
+            'has_data' => $hasData,
             'sections' => $sections,
         ]);
 
         return new ToolOutcome(
-            [
+            array_filter([
                 'reporte_listo' => true,
                 'titulo' => $report->title,
-                'secciones' => array_map(static fn (array $s): array => ['titulo' => $s['heading'], 'filas' => count($s['rows'])], $sections),
-                'nota' => 'El PDF ya aparece como tarjeta de descarga en el chat. No incluyas enlaces ni cifras que no hayas visto.',
-            ],
+                'secciones' => array_map(static fn (array $s): array => array_filter([
+                    'titulo' => $s['heading'],
+                    'tipo' => $s['from_data'] ? 'datos' : ($s['kind'] === 'table' ? 'novedades' : 'texto'),
+                    'filas' => $s['kind'] === 'table' ? count($s['rows']) : null,
+                    'grafica' => $s['chart'] !== null ? true : null,
+                ], static fn (mixed $v): bool => $v !== null), $sections),
+                'graficas' => count(array_filter($sections, static fn (array $s): bool => $s['chart'] !== null)),
+                'secciones_sin_registros' => $empty === [] ? null : $empty,
+                'nota' => 'El PDF ya aparece como tarjeta de descarga. Di en una o dos frases qué contiene según «secciones» (si «graficas» es 0, no digas que tiene gráficas), sin enlaces ni cifras que no hayas visto.'
+                    .($empty === [] ? '' : ' Menciona que algunas secciones no tienen registros.'),
+            ], static fn (mixed $v): bool => $v !== null),
             artifacts: [$report->toArtifact()],
         );
+    }
+
+    /**
+     * Tipo de una sección: el indicado o, si falta, el que se deduce de su contenido.
+     *
+     * @param  array<string, mixed>  $section
+     */
+    private function sectionKind(array $section, int $number): string
+    {
+        $kind = strtolower(trim((string) ($section['tipo'] ?? '')));
+        $hasQuery = is_array($section['consulta'] ?? null);
+        $hasText = $this->stringList($section['parrafos'] ?? null) !== [] || $this->stringList($section['puntos'] ?? null) !== [];
+
+        if ($kind === '') {
+            $kind = $hasQuery ? 'datos' : ($hasText ? 'texto' : '');
+        }
+
+        if (! in_array($kind, ['datos', 'texto', 'novedades'], true)) {
+            throw new InvalidToolCallException("La sección {$number} necesita «tipo»: datos (con «consulta»), texto (con «parrafos» o «puntos») o novedades.");
+        }
+
+        if ($kind === 'datos' && ! $hasQuery) {
+            throw new InvalidToolCallException("La sección {$number} es de datos y necesita su «consulta». Si no requiere datos de la empresa, hazla de tipo texto.");
+        }
+
+        if ($kind === 'texto' && ! $hasText) {
+            throw new InvalidToolCallException("La sección {$number} es de texto y necesita «parrafos» o «puntos».");
+        }
+
+        if ($kind !== 'datos' && self::chartSpec($section) !== null) {
+            throw new InvalidToolCallException("La sección {$number} no es de datos: las gráficas solo van en secciones de datos de la empresa.");
+        }
+
+        return $kind;
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @return array<string, mixed>
+     */
+    private function dataSection(array $section): array
+    {
+        $result = $this->data()->run($this->companyId, $this->toSpec((array) $section['consulta']));
+
+        // Encabezados en español propuestos por el modelo, solo si encajan con las columnas reales.
+        $headers = $this->stringList($section['encabezados'] ?? null);
+        $usable = count($headers) === count($result['columns']);
+
+        return [
+            'kind' => 'table',
+            'from_data' => true,
+            'columns' => $usable ? $headers : $result['columns'],
+            'rows' => $result['rows'],
+            'note' => $result['truncated'] ? 'Se muestran las primeras '.count($result['rows']).' filas; hay más registros que coinciden.' : null,
+            'chart' => $this->chartFor(self::chartSpec($section), $result),
+        ];
+    }
+
+    /**
+     * La gráfica va al nivel de la sección; si el modelo la puso dentro de «consulta»,
+     * se toma de ahí en lugar de perderla.
+     *
+     * @param  array<string, mixed>  $section
+     */
+    public static function chartSpec(array $section): mixed
+    {
+        if (is_array($section['grafica'] ?? null)) {
+            return $section['grafica'];
+        }
+
+        $query = $section['consulta'] ?? null;
+
+        return is_array($query) && is_array($query['grafica'] ?? null) ? $query['grafica'] : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $section
+     * @return array<string, mixed>
+     */
+    private function textSection(array $section, int $number): array
+    {
+        $paragraphs = array_map(fn (string $p): string => $this->cleanText($p, 2500), array_slice($this->stringList($section['parrafos'] ?? null), 0, 12));
+        $bullets = array_map(fn (string $p): string => $this->cleanText($p, 600), array_slice($this->stringList($section['puntos'] ?? null), 0, 30));
+
+        if ($paragraphs === [] && $bullets === []) {
+            throw new InvalidToolCallException("La sección {$number} es de texto y necesita «parrafos» o «puntos».");
+        }
+
+        return ['kind' => 'text', 'from_data' => false, 'paragraphs' => $paragraphs, 'bullets' => $bullets, 'columns' => [], 'rows' => [], 'note' => null, 'chart' => null];
+    }
+
+    /**
+     * Novedades reales de la plataforma (no las redacta el modelo).
+     *
+     * @param  array<string, mixed>  $section
+     * @return array<string, mixed>
+     */
+    private function updatesSection(array $section): array
+    {
+        $updates = $this->updates->latest((int) ($section['limite'] ?? 12));
+
+        if ($updates === []) {
+            throw new InvalidToolCallException('No hay un registro de novedades disponible. No generes el documento: díselo al usuario.');
+        }
+
+        return [
+            'kind' => 'table',
+            'from_data' => false,
+            'columns' => ['Fecha', 'Tipo', 'Cambio'],
+            'rows' => array_map(static fn (array $u): array => [
+                $u['fecha'],
+                $u['tipo'],
+                mb_strtoupper(mb_substr($u['cambio'], 0, 1)).mb_substr($u['cambio'], 1),
+            ], $updates),
+            'note' => null,
+            'chart' => null,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function stringList(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            array_map(static fn (mixed $item): string => is_scalar($item) ? trim((string) $item) : '', $value),
+            static fn (string $item): bool => $item !== '',
+        ));
+    }
+
+    private function cleanText(mixed $value, int $max): string
+    {
+        $text = is_scalar($value) ? trim((string) $value) : '';
+        // Sin marcas de markdown: el PDF no las interpreta y se verían como símbolos sueltos.
+        $text = (string) preg_replace(['/\*\*(.+?)\*\*/u', '/^#{1,6}\s+/mu', '/^\s*[-*•]\s+/mu'], ['$1', '', ''], $text);
+
+        return mb_substr($text, 0, $max);
     }
 
     /**
@@ -307,8 +472,17 @@ class Toolbox
             $values[] = (float) $raw;
         }
 
+        $valueColumn = strtolower((string) $result['columns'][$valueIndex]);
+        if ($valueColumn === 'id' || str_ends_with($valueColumn, '_id')) {
+            throw new InvalidToolCallException('No se grafican identificadores. Agrupa y usa una agregación (count, sum, avg) como columna de valores, o quita la gráfica.');
+        }
+
         if ($values === []) {
             throw new InvalidToolCallException('La columna de valores no tiene números para graficar.');
+        }
+
+        if (count($values) < 2) {
+            throw new InvalidToolCallException('Una gráfica con un solo valor no aporta: quita la gráfica de esa sección o agrupa por una categoría para comparar.');
         }
 
         $limit = in_array($type, ['pastel', 'dona'], true) ? PHP_INT_MAX : ChartRenderer::MAX_POINTS;

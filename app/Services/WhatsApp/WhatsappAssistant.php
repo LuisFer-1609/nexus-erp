@@ -70,6 +70,8 @@ final class WhatsappAssistant
     /** «Nexus, quita el acceso» (todo el chat) o «quítale el acceso a @Yahir». */
     private const REVOKE = '/^(quita|quitar|qu[ií]tale|quitarle|retira|retirar|ret[ií]rale|revoca|revocar|rev[oó]cale)\s+(el\s+)?acceso\b/iu';
 
+    public const NO_ACCESS = 'Tu acceso a Nexus ERP no está activo en este momento, así que no puedo consultar los datos de la empresa. Si crees que es un error, contacta al administrador de Nexus.';
+
     /** Tras responder a un «Nexus» a secas, no se vuelve a responder otro igual en este tiempo. */
     private const BARE_INVOCATION_SECONDS = 90;
 
@@ -90,6 +92,12 @@ final class WhatsappAssistant
             return $this->reply($link, $in->isSelf() || $in->senderIsOwner
                 ? 'Tu cuenta aún no tiene una empresa asignada, así que no sé qué datos consultar. Pide al administrador de Nexus que la asigne.'
                 : '');
+        }
+
+        // Las mismas reglas que en la web: sin acceso activo no se responde nada con datos,
+        // tampoco a las personas que el dueño autorizó en sus chats.
+        if (! $owner->hasCompanyAccess()) {
+            return $this->reply($link, $in->isSelf() || $in->senderIsOwner ? self::NO_ACCESS : '');
         }
 
         if ($in->isSelf()) {

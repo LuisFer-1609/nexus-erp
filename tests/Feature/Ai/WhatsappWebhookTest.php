@@ -10,6 +10,7 @@ use App\Services\Ai\AccessLevel;
 use App\Services\Ai\AnswerResult;
 use App\Services\Ai\Exceptions\AiUnavailableException;
 use App\Services\Ai\NexusAssistant;
+use App\Services\WhatsApp\WhatsappAssistant;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -489,3 +490,21 @@ test('el dueño puede dar acceso a personas concretas con una mención, y quitá
     expect($levels)->toBe([AccessLevel::Trusted, AccessLevel::Guest, AccessLevel::Guest])
         ->and(WhatsappChat::query()->where('user_id', $owner->id)->value('authorized_members'))->toBeNull();
 });
+
+test('si el dueño perdió el acceso a su empresa, Nexus no responde con datos por WhatsApp', function (Closure $revoke) {
+    $owner = waUser();
+    enableChats($owner);
+    $this->mock(NexusAssistant::class)->shouldNotReceive('ask');
+    $revoke($owner);
+
+    fromBridge('entrante', ['user_id' => $owner->id, 'message_id' => 'X1', 'text' => '¿Cuántos leads tengo?'])
+        ->assertOk()->assertJsonPath('reply', WhatsappAssistant::NO_ACCESS)->assertJsonPath('documents', []);
+    fromBridge('entrante', inGroup($owner, 'Nexus, ¿cuántos leads hay?', 'Luis'))
+        ->assertOk()->assertJsonPath('reply', '');
+    fromBridge('ajustes', ['user_id' => $owner->id])->assertOk()->assertJsonPath('invocation_enabled', false);
+})->with([
+    'empresa desactivada' => [fn (User $u) => DB::table('companies')->where('id', $u->company_id)->update(['is_active' => false])],
+    'sin rol' => [fn (User $u) => $u->forceFill(['role_id' => null])->save()],
+    'administrador de la plataforma' => [fn (User $u) => $u->forceFill(['is_platform_admin' => true])->save()],
+    'sin contraseña activa' => [fn (User $u) => $u->forceFill(['password_set_at' => null])->save()],
+]);

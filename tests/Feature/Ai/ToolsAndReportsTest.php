@@ -5,6 +5,7 @@ use App\Models\AiReport;
 use App\Services\Ai\Actions\PendingActionService;
 use App\Services\Ai\Payroll\PreNominaService;
 use App\Services\Ai\Tools\InvalidToolCallException;
+use App\Services\Ai\Tools\PlatformUpdates;
 use App\Services\Ai\Tools\ToolboxFactory;
 use App\Services\Ai\Tools\ToolOutcome;
 use Database\Seeders\NexusAiDemoSeeder;
@@ -311,4 +312,72 @@ test('las novedades de la plataforma y las aclaraciones funcionan como herramien
 
     expect(runTool(1, 'pedir_aclaracion', ['pregunta' => '¿De qué periodo?'])->final)->toBe('¿De qué periodo?');
     expect(runTool(1, 'sin_datos')->final)->toContain('No cuento con esa información');
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('un documento de novedades usa las novedades reales y no consulta datos de la empresa', function () {
+    $this->mock(PlatformUpdates::class)->shouldReceive('latest')->andReturn([
+        ['fecha' => '2026-11-29', 'tipo' => 'Nueva función', 'cambio' => 'pedir el RFC de la empresa al iniciar sesión'],
+        ['fecha' => '2026-11-28', 'tipo' => 'Corrección', 'cambio' => 'corregir vistas de recuperación'],
+    ]);
+
+    $outcome = runTool(1, 'generar_reporte_pdf', [
+        'titulo' => 'Novedades de NexusERP',
+        'introduccion' => 'Resumen de las últimas actualizaciones de la plataforma.',
+        'secciones' => [
+            ['titulo' => 'Últimas actualizaciones', 'tipo' => 'novedades'],
+            ['titulo' => 'Qué significa para ti', 'tipo' => 'texto', 'puntos' => ['**Más seguridad** al iniciar sesión.', 'Recuperar tu contraseña es más claro.']],
+        ],
+        'conclusion' => 'Las mejoras ya están disponibles.',
+    ]);
+
+    expect($outcome->response)->not->toHaveKey('error')
+        ->and($outcome->response['secciones'])->toBe([
+            ['titulo' => 'Últimas actualizaciones', 'tipo' => 'novedades', 'filas' => 2],
+            ['titulo' => 'Qué significa para ti', 'tipo' => 'texto'],
+        ]);
+
+    $report = AiReport::query()->findOrFail($outcome->artifacts[0]['id']);
+    expect($report->meta['kind'])->toBe('documento')
+        ->and(str_starts_with((string) Storage::disk('local')->get($report->path), '%PDF'))->toBeTrue();
+});
+
+test('el documento renderiza textos e introducción sin inventar un resumen de registros', function () {
+    $html = view('pdf.report', [
+        'title' => 'Guía', 'subtitle' => null, 'summary' => 'Introducción escrita.', 'conclusion' => 'Cierre.',
+        'kindLabel' => 'Documento', 'hasData' => false, 'company' => 'Acme', 'author' => 'Ana', 'generatedAt' => '29/11/2026 10:00',
+        'sections' => [['kind' => 'text', 'heading' => 'Paso uno', 'description' => null, 'paragraphs' => ['Primer párrafo.'], 'bullets' => ['Un punto'], 'columns' => [], 'rows' => [], 'numeric' => [], 'note' => null, 'chart' => null]],
+    ])->render();
+
+    expect($html)->toContain('Documento', 'Introducción escrita.', 'Primer párrafo.', '<li>Un punto</li>', 'Conclusiones', 'Cierre.')
+        ->not->toContain('No hay registros', 'registro(s)', 'Las tablas y gráficas se calcularon');
+});
+
+test('las secciones mal formadas o las gráficas sin sentido se rechazan con un mensaje para corregir', function (array $section, string $message) {
+    $this->seed(NexusAiDemoSeeder::class);
+
+    $outcome = runTool(1, 'generar_reporte_pdf', ['titulo' => 'Prueba', 'secciones' => [$section]]);
+
+    expect($outcome->response['error'] ?? '')->toContain($message)
+        ->and(AiReport::query()->count())->toBe(0);
+})->with([
+    'texto sin contenido' => [['titulo' => 'A', 'tipo' => 'texto'], 'parrafos'],
+    'datos sin consulta' => [['titulo' => 'A', 'tipo' => 'datos'], 'consulta'],
+    'tipo desconocido' => [['titulo' => 'A', 'tipo' => 'magia'], 'tipo'],
+    'gráfica en texto' => [['titulo' => 'A', 'tipo' => 'texto', 'parrafos' => ['x'], 'grafica' => ['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1]], 'solo van en secciones de datos'],
+    'gráfica de un solo valor' => [['titulo' => 'A', 'consulta' => ['tabla' => 'leads', 'agregaciones' => [['funcion' => 'count', 'columna' => '*', 'alias' => 'total']]], 'grafica' => ['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 0]], 'distintas'],
+    'gráfica de identificadores' => [['titulo' => 'A', 'consulta' => ['tabla' => 'leads', 'columnas' => ['full_name', 'lead_stage_id']], 'grafica' => ['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1]], 'identificadores'],
+])->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('una gráfica con una sola categoría se rechaza', function () {
+    $this->seed(NexusAiDemoSeeder::class);
+
+    $outcome = runTool(1, 'generar_reporte_pdf', ['titulo' => 'Prueba', 'secciones' => [[
+        'titulo' => 'Total', 'consulta' => [
+            'tabla' => 'leads', 'filtros' => [['columna' => 'priority', 'operador' => '=', 'valor' => 'alta']],
+            'agrupar_por' => [['columna' => 'priority']], 'agregaciones' => [['funcion' => 'count', 'columna' => '*', 'alias' => 'total']],
+        ],
+        'grafica' => ['tipo' => 'barras', 'columna_etiqueta' => 0, 'columna_valor' => 1],
+    ]]]);
+
+    expect($outcome->response['error'] ?? '')->toContain('un solo valor');
 })->skip($requiresMysql, 'Requiere MySQL/MariaDB.');

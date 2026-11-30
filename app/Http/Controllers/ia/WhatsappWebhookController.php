@@ -168,8 +168,9 @@ class WhatsappWebhookController extends Controller
     {
         $data = $request->validate(['user_id' => ['required', 'integer']]);
 
-        $enabled = WhatsappLink::query()
-            ->where(WhatsappLink::USER_ID, $data['user_id'])
+        $owner = User::query()->find($data['user_id']);
+        $enabled = $owner instanceof User && $owner->hasCompanyAccess() && WhatsappLink::query()
+            ->where(WhatsappLink::USER_ID, $owner->id)
             ->value(WhatsappLink::INVOCATION_ENABLED);
 
         return response()->json(['invocation_enabled' => (bool) $enabled]);
