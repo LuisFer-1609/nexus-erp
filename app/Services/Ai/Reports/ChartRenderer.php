@@ -61,7 +61,6 @@ final class ChartRenderer
         ob_start();
         imagepng($image);
         $png = (string) ob_get_clean();
-        imagedestroy($image);
 
         return $png;
     }
@@ -79,8 +78,8 @@ final class ChartRenderer
     private function bars(\GdImage $image, array $labels, array $values): void
     {
         [$left, $right, $top, $bottom] = [170, self::WIDTH - 60, $this->top, self::HEIGHT - 170];
-        $max = $this->niceMax(max(array_merge([0.0], array_map(fn (float $v): float => max(0.0, $v), $values))));
-        $this->axes($image, $left, $right, $top, $bottom, $max);
+        [$max, $ticks] = $this->scale($values);
+        $this->axes($image, $left, $right, $top, $bottom, $max, $ticks);
 
         $count = count($values);
         $slot = ($right - $left) / max(1, $count);
@@ -120,8 +119,8 @@ final class ChartRenderer
     private function lines(\GdImage $image, array $labels, array $values): void
     {
         [$left, $right, $top, $bottom] = [170, self::WIDTH - 60, $this->top, self::HEIGHT - 170];
-        $max = $this->niceMax(max(array_merge([0.0], array_map(fn (float $v): float => max(0.0, $v), $values))));
-        $this->axes($image, $left, $right, $top, $bottom, $max);
+        [$max, $ticks] = $this->scale($values);
+        $this->axes($image, $left, $right, $top, $bottom, $max, $ticks);
 
         $count = count($values);
         $step = ($right - $left) / max(1, $count);
@@ -204,10 +203,12 @@ final class ChartRenderer
         foreach ($values as $i => $value) {
             $color = self::PALETTE[$i % count(self::PALETTE)];
             imagefilledrectangle($image, $legendX, $y - 22, $legendX + 26, $y + 4, $this->color($image, $color));
-            $this->text($image, 24, $legendX + 42, $y, [15, 23, 42], $this->font(), mb_strimwidth($labels[$i], 0, 17, '…'));
             $percent = round(100 * $value / $total, 1);
-            // El valor se alinea al margen derecho; el nombre se acorta para no encimarse.
-            $this->text($image, 24, self::WIDTH - 70, $y, [15, 23, 42], $this->font(bold: true), $this->format($value).'  ·  '.number_format($percent, 1, ',', '.').' %', align: 'right');
+            $amount = $this->format($value).'  ·  '.number_format($percent, 1, ',', '.').' %';
+            // El valor se alinea al margen derecho; el nombre se acorta (medido en píxeles) para no encimarse.
+            $room = (self::WIDTH - 70 - $this->width(24, $this->font(bold: true), $amount) - 24) - ($legendX + 42);
+            $this->text($image, 24, $legendX + 42, $y, [15, 23, 42], $this->font(), $this->fit($labels[$i], 24, $this->font(), $room));
+            $this->text($image, 24, self::WIDTH - 70, $y, [15, 23, 42], $this->font(bold: true), $amount, align: 'right');
             imageline($image, $legendX, $y + 26, self::WIDTH - 60, $y + 26, $this->color($image, [226, 232, 240]));
             $y += 66;
         }
@@ -239,15 +240,37 @@ final class ChartRenderer
         return [array_column($head, 0), array_column($head, 1)];
     }
 
-    private function axes(\GdImage $image, int $left, int $right, int $top, int $bottom, float $max): void
+    private function axes(\GdImage $image, int $left, int $right, int $top, int $bottom, float $max, int $ticks = 5): void
     {
-        for ($i = 0; $i <= 5; $i++) {
-            $y = (int) round($bottom - ($bottom - $top) * $i / 5);
+        for ($i = 0; $i <= $ticks; $i++) {
+            $y = (int) round($bottom - ($bottom - $top) * $i / $ticks);
             imageline($image, $left, $y, $right, $y, $this->color($image, [226, 232, 240]));
-            $this->text($image, 20, $left - 22, $y + 7, [100, 116, 139], $this->font(), $this->format($max * $i / 5), align: 'right');
+            $this->text($image, 20, $left - 22, $y + 7, [100, 116, 139], $this->font(), $this->format($max * $i / $ticks), align: 'right');
         }
 
         imagefilledrectangle($image, $left, $bottom, $right, $bottom + 2, $this->color($image, [148, 163, 184]));
+    }
+
+    /**
+     * Máximo del eje y número de marcas. Con valores enteros (conteos) las marcas también
+     * son enteras: un conteo nunca muestra «0,80» o «1,60» en el eje.
+     *
+     * @param  list<float>  $values
+     * @return array{0: float, 1: int}
+     */
+    public function scale(array $values): array
+    {
+        $top = max(array_merge([0.0], array_map(static fn (float $v): float => max(0.0, $v), $values)));
+        $integers = $values !== [] && array_filter($values, static fn (float $v): bool => fmod($v, 1.0) !== 0.0) === [];
+
+        if (! $integers) {
+            return [$this->niceMax($top), 5];
+        }
+
+        $step = max(1, (int) ceil($this->niceMax($top) / 5));
+        $ticks = max(1, (int) ceil($top / $step));
+
+        return [(float) ($ticks * $step), $ticks];
     }
 
     /** Redondea el máximo del eje a un valor legible: 1, 2, 2.5, 5 o 10 × una potencia de diez. */
@@ -273,6 +296,30 @@ final class ChartRenderer
     private function format(float $value): string
     {
         return number_format($value, fmod($value, 1.0) === 0.0 ? 0 : 2, ',', '.');
+    }
+
+    private function width(int $size, string $font, string $text): int
+    {
+        $box = imagettfbbox($size, 0, $font, $text);
+
+        return $box === false ? 0 : abs($box[2] - $box[0]);
+    }
+
+    /** Acorta el texto con «…» hasta que quepa en el ancho dado. */
+    private function fit(string $text, int $size, string $font, int $maxWidth): string
+    {
+        if ($this->width($size, $font, $text) <= $maxWidth) {
+            return $text;
+        }
+
+        for ($length = mb_strlen($text) - 1; $length > 1; $length--) {
+            $candidate = rtrim(mb_substr($text, 0, $length)).'…';
+            if ($this->width($size, $font, $candidate) <= $maxWidth) {
+                return $candidate;
+            }
+        }
+
+        return '…';
     }
 
     /** @param  array{0: int, 1: int, 2: int}|list<int>  $rgb */

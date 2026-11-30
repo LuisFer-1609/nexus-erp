@@ -4,7 +4,8 @@
     "description": "Puente de WhatsApp para Nexus: vincula el WhatsApp de cada usuario por QR.",
     "type": "module",
     "scripts": {
-        "start": "node index.mjs"
+        "start": "node index.mjs",
+        "test": "node --test"
     },
     "dependencies": {
         "@whiskeysockets/baileys": "^7.0.0-rc14",

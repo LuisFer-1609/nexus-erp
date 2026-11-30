@@ -10,8 +10,12 @@ use App\Services\Ai\GeminiEmbeddingClient;
 use App\Services\Ai\GeminiKeyPool;
 use App\Services\Ai\LocalEmbeddingClient;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Foundation\DevCommands;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -47,6 +51,30 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        $this->configureRateLimits();
+        $this->registerDevProcesses();
+    }
+
+    /**
+     * `composer dev` también levanta el puente de WhatsApp (si tiene su token).
+     */
+    protected function registerDevProcesses(): void
+    {
+        if ($this->app->runningInConsole() && (string) config('nexus_ai.whatsapp.token') !== '') {
+            DevCommands::node('whatsapp', 'whatsapp')->green();
+        }
+    }
+
+    /**
+     * Mensajes de WhatsApp: el límite es por usuario (todos llegan desde el mismo puente).
+     */
+    protected function configureRateLimits(): void
+    {
+        RateLimiter::for('whatsapp', static fn (Request $request): Limit => Limit::perMinute(20)
+            ->by('whatsapp:'.$request->integer('user_id'))
+            ->response(static fn () => response()->json([
+                'reply' => 'Vas muy rápido 🙂 Espera un momento y vuelve a escribirme.',
+            ], 429)));
     }
 
     /**

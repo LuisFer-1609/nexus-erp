@@ -68,6 +68,21 @@ class WhatsappBridge
     }
 
     /**
+     * Avisa al puente si Nexus puede responder en otros chats. Si el puente no está en
+     * ejecución no pasa nada: lo consulta al reconectarse.
+     */
+    public function pushSettings(int $userId, bool $invocationEnabled): bool
+    {
+        try {
+            return $this->request()
+                ->post("sessions/{$userId}/settings", ['invocation_enabled' => $invocationEnabled])
+                ->successful();
+        } catch (ConnectionException|RuntimeException) {
+            return false;
+        }
+    }
+
+    /**
      * Último estado guardado (sin consultar al puente).
      */
     public function stored(int $userId): ?WhatsappLink
@@ -76,9 +91,12 @@ class WhatsappBridge
     }
 
     /**
+     * Guarda el estado del vínculo (lo llama la pantalla al consultar y el puente al
+     * conectarse o desconectarse un teléfono).
+     *
      * @param  array{status: string, qr: string|null, phone: string|null}  $state
      */
-    private function mirror(int $userId, array $state): void
+    public function mirror(int $userId, array $state): void
     {
         $link = WhatsappLink::query()->firstOrNew([WhatsappLink::USER_ID => $userId]);
         $wasConnected = $link->status === WhatsappLink::STATUS_CONNECTED;

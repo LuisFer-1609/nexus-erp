@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Ai\Reports\ChartRenderer;
 use App\Services\Ai\Reports\ReportService;
 
 test('las fechas AAAA-MM-DD de una gráfica se muestran como día de la semana en español', function () {
@@ -24,4 +25,12 @@ test('las fechas de las celdas del reporte llevan el nombre del día, con la hor
         ->and($service->cellValue('Ana Torres'))->toBe('Ana Torres')
         ->and($service->cellValue('2026-02-30'))->toBe('2026-02-30')
         ->and($service->cellValue(null))->toBeNull();
+});
+
+test('el eje de una gráfica de conteos usa solo números enteros', function () {
+    $renderer = app(ChartRenderer::class);
+
+    expect($renderer->scale([2.0, 2.0, 1.0, 1.0]))->toBe([2.0, 2])
+        ->and($renderer->scale([7.0, 3.0]))->toBe([8.0, 4])
+        ->and($renderer->scale([0.5, 1.25]))->toBe([2.0, 5]);
 });
