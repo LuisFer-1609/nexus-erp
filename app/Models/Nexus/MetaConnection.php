@@ -12,6 +12,8 @@ class MetaConnection extends Model
 
     protected $guarded = [];
 
+    protected $hidden = ['access_token'];
+
     protected function casts(): array
     {
         return ['access_token' => 'encrypted', 'expires_at' => 'datetime'];

@@ -188,7 +188,8 @@ class ChecadasController extends Controller
         ]);
 
         $employeeId = $validated['employee_id'] ?? null;
-        if ($employeeId !== null && $user->company_id !== null) {
+        if ($employeeId !== null) {
+            abort_unless($user->company_id !== null, 403);
             $belongs = Employee::query()
                 ->whereKey((int) $employeeId)
                 ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, (int) $user->company_id))

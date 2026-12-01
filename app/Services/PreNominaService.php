@@ -20,7 +20,7 @@ class PreNominaService
     /**
      * Obtiene los períodos y el desglose de pre-nómina EXCLUSIVAMENTE desde la base de datos.
      */
-    public function getPayrollData(?string $periodId = null, ?string $frequency = null): array
+    public function getPayrollData(int $companyId, ?string $periodId = null, ?string $frequency = null): array
     {
         try {
             $frequencies = [
@@ -43,6 +43,7 @@ class PreNominaService
             }
 
             $periodQuery = PayrollPeriod::query()
+                ->where(PayrollPeriod::COMPANY_ID, $companyId)
                 ->whereNull(PayrollPeriod::DELETED_AT)
                 ->orderByDesc(PayrollPeriod::START_DATE);
 
@@ -98,7 +99,7 @@ class PreNominaService
                 }
             }
 
-            $rows = $this->buildPayrollRows((int) $selectedMeta['id']);
+            $rows = $this->buildPayrollRows($companyId, (int) $selectedMeta['id']);
             $summary = $this->summarizeRows($rows);
 
             return [
@@ -132,7 +133,7 @@ class PreNominaService
     /**
      * Guarda un ajuste manual por concepto persistiendo en la tabla payrolls y payroll_details.
      */
-    public function saveAdjustment(int $payrollId, array $data): bool
+    public function saveAdjustment(int $companyId, int $payrollId, array $data): bool
     {
         try {
             DB::beginTransaction();
@@ -140,6 +141,17 @@ class PreNominaService
             $payroll = Payroll::query()->find($payrollId);
             if (! $payroll) {
                 DB::rollBack();
+
+                return false;
+            }
+
+            $belongsToCompany = PayrollPeriod::query()
+                ->whereKey((int) $payroll->getAttribute(Payroll::PAYROLL_PERIOD_ID))
+                ->where(PayrollPeriod::COMPANY_ID, $companyId)
+                ->exists();
+            if (! $belongsToCompany) {
+                DB::rollBack();
+
                 return false;
             }
 
@@ -197,10 +209,13 @@ class PreNominaService
     /**
      * Recalcula automáticamente la pre-nómina de un período a partir de los registros de asistencia reales.
      */
-    public function recalculatePeriod(int $periodId): bool
+    public function recalculatePeriod(int $companyId, int $periodId): bool
     {
         try {
-            $period = PayrollPeriod::query()->find($periodId);
+            $period = PayrollPeriod::query()
+                ->whereKey($periodId)
+                ->where(PayrollPeriod::COMPANY_ID, $companyId)
+                ->first();
             if (! $period) {
                 return false;
             }
@@ -249,7 +264,7 @@ class PreNominaService
     /**
      * Crea un nuevo período de pre-nómina en la base de datos y genera sus registros de nómina.
      */
-    public function createPeriod(array $data): ?int
+    public function createPeriod(int $companyId, array $data): ?int
     {
         try {
             DB::beginTransaction();
@@ -261,7 +276,6 @@ class PreNominaService
                 elseif (str_contains($freqName, 'mens')) $frequencyId = 3;
             }
 
-            $companyId = 1;
             $period = PayrollPeriod::query()->create([
                 'company_id' => $companyId,
                 'payroll_frequency_id' => $frequencyId,
@@ -273,8 +287,11 @@ class PreNominaService
 
             $periodId = (int) $period->getAttribute('id');
 
-            // Crear registros de nómina iniciales para los empleados activos
-            $activeEmployees = Employee::query()->where(Employee::IS_ACTIVE, 1)->get();
+            // Crear registros de nómina iniciales solo para los empleados activos de esta empresa
+            $activeEmployees = Employee::query()
+                ->where(Employee::STATUS, 'activo')
+                ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, $companyId))
+                ->get();
             foreach ($activeEmployees as $emp) {
                 $baseSalary = (float) $emp->getAttribute(Employee::BASE_SALARY);
                 $dailyRate = $baseSalary > 0 ? $baseSalary / 30.0 : 500.0;
@@ -309,10 +326,13 @@ class PreNominaService
     /**
      * Cambia el estado del período en la base de datos (Borrador, En Revisión, Aprobado RH, Cerrado).
      */
-    public function updatePeriodStatus(int $periodId, string $status): bool
+    public function updatePeriodStatus(int $companyId, int $periodId, string $status): bool
     {
         try {
-            $period = PayrollPeriod::query()->find($periodId);
+            $period = PayrollPeriod::query()
+                ->whereKey($periodId)
+                ->where(PayrollPeriod::COMPANY_ID, $companyId)
+                ->first();
             if ($period) {
                 $period->setAttribute(PayrollPeriod::STATUS, $status);
                 return $period->save();
@@ -326,14 +346,17 @@ class PreNominaService
     /**
      * Construye las filas de pre-nómina para un período específico consultando la BD.
      */
-    private function buildPayrollRows(int $periodId): array
+    private function buildPayrollRows(int $companyId, int $periodId): array
     {
         $employees = Employee::query()
+            ->with('user')
+            ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, $companyId))
             ->whereNull(Employee::DELETED_AT)
             ->get()
             ->keyBy(Employee::ID);
 
         $areaMap = Area::query()
+            ->where(Area::COMPANY_ID, $companyId)
             ->whereNull(Area::DELETED_AT)
             ->pluck(Area::NAME, Area::ID)
             ->all();

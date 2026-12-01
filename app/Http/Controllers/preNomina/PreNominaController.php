@@ -130,17 +130,37 @@ class PreNominaController extends Controller
 
     public function asistencias(Request $request): Response
     {
-        $date = $request->string('date')->toString() ?: (Attendance::query()->max('attendance_date') ?? now()->toDateString());
+        [$companyId] = $this->actor($request);
+
+        $date = $request->string('date')->toString()
+            ?: (Attendance::query()
+                ->whereHas('employee.user', fn ($q) => $q->where('company_id', $companyId))
+                ->max('attendance_date') ?? now()->toDateString());
         $day = Carbon::parse($date)->dayOfWeekIso;
         $employeeId = $request->integer('employee_id') ?: null;
-        $employees = Employee::query()->with(['user', 'workSchedules'])->where('status', 'activo')->orderBy('code')->get();
-        $attendances = Attendance::query()->with(['employee.user', 'employee.workSchedules'])->whereDate('attendance_date', $date)->when($employeeId, fn ($query) => $query->where('employee_id', $employeeId))->orderBy('employee_id')->get()->map(fn (Attendance $record) => $this->attendanceRow($record, $day))->values();
+        $employees = Employee::query()
+            ->with(['user', 'workSchedules'])
+            ->where('status', 'activo')
+            ->whereHas('user', fn ($q) => $q->where('company_id', $companyId))
+            ->orderBy('code')
+            ->get();
+        $attendances = Attendance::query()
+            ->with(['employee.user', 'employee.workSchedules'])
+            ->whereHas('employee.user', fn ($q) => $q->where('company_id', $companyId))
+            ->whereDate('attendance_date', $date)
+            ->when($employeeId, fn ($query) => $query->where('employee_id', $employeeId))
+            ->orderBy('employee_id')
+            ->get()
+            ->map(fn (Attendance $record) => $this->attendanceRow($record, $day))
+            ->values();
 
         return Inertia::render('preNomina/Asistencias', ['employees' => $employees->map(fn (Employee $employee) => $this->employeeRow($employee))->values(), 'attendances' => $attendances, 'filters' => ['date' => $date, 'employee_id' => $employeeId]]);
     }
 
     public function updateSchedule(Request $request, Employee $employee, WorkSchedule $workSchedule): RedirectResponse
     {
+        [$companyId] = $this->actor($request);
+        $this->employeeService->assertBelongsToCompany($companyId, $employee);
         abort_unless($workSchedule->employee_id === $employee->id, 404);
         $validated = $request->validate(['day_of_week' => ['required', 'integer', 'between:1,7'], 'start_time' => ['nullable', 'date_format:H:i'], 'end_time' => ['nullable', 'date_format:H:i'], 'is_day_off' => ['required', 'boolean']]);
         if (! $validated['is_day_off']) {
@@ -151,18 +171,22 @@ class PreNominaController extends Controller
         return to_route('pre-nomina.asistencias')->with('success', 'Horario actualizado correctamente.');
     }
 
-    public function attendanceDetail(Attendance $attendance): Response
+    public function attendanceDetail(Request $request, Attendance $attendance): Response
     {
+        [$companyId] = $this->actor($request);
         $attendance->load(['employee.user', 'employee.workSchedules']);
+        $this->employeeService->assertBelongsToCompany($companyId, $attendance->employee);
 
         return Inertia::render('preNomina/AsistenciaDetalle', ['attendance' => $this->attendanceDetailRow($attendance)]);
     }
 
     public function updateAttendance(Request $request, Attendance $attendance, AttendanceCalculator $calculator): RedirectResponse
     {
+        [$companyId] = $this->actor($request);
+        $attendance->load(['employee.user', 'employee.workSchedules']);
+        $this->employeeService->assertBelongsToCompany($companyId, $attendance->employee);
         $validated = $request->validate(['check_in' => ['nullable', 'date_format:H:i'], 'check_out' => ['nullable', 'date_format:H:i']]);
         Validator::make($validated, ['check_out' => ['nullable', 'after:check_in']])->validate();
-        $attendance->load(['employee.workSchedules']);
         $schedule = $attendance->employee->workSchedules->firstWhere('weekday', $attendance->attendance_date->dayOfWeekIso);
         abort_unless($schedule !== null, 422, 'No existe un horario para este día.');
         $calculated = $calculator->calculate($schedule, $validated['check_in'] ?? null, $validated['check_out'] ?? null);
@@ -173,6 +197,8 @@ class PreNominaController extends Controller
 
     public function index(Request $request): Response
     {
+        [$companyId] = $this->actor($request);
+
         $rawPeriod = $request->query('period');
         $periodId = is_string($rawPeriod) && $rawPeriod !== '' ? $rawPeriod : null;
 
@@ -181,12 +207,14 @@ class PreNominaController extends Controller
 
         return Inertia::render(
             'preNomina/PreNomina',
-            $this->preNominaService->getPayrollData($periodId, $frequency),
+            $this->preNominaService->getPayrollData($companyId, $periodId, $frequency),
         );
     }
 
     public function guardarAjuste(Request $request): RedirectResponse
     {
+        [$companyId] = $this->actor($request);
+
         $validated = $request->validate([
             'payrollId' => 'required|integer',
             'days' => 'nullable|integer',
@@ -201,16 +229,17 @@ class PreNominaController extends Controller
             'adjustmentReason' => 'nullable|string',
         ]);
 
-        $this->preNominaService->saveAdjustment((int) $validated['payrollId'], $validated);
+        abort_unless($this->preNominaService->saveAdjustment($companyId, (int) $validated['payrollId'], $validated), 404);
 
         return back()->with('success', 'Ajuste manual guardado en la base de datos.');
     }
 
     public function recalcular(Request $request): RedirectResponse
     {
+        [$companyId] = $this->actor($request);
         $periodId = (int) $request->input('periodId');
         if ($periodId > 0) {
-            $this->preNominaService->recalculatePeriod($periodId);
+            abort_unless($this->preNominaService->recalculatePeriod($companyId, $periodId), 404);
         }
 
         return back()->with('success', 'Pre-nómina recalculada con asistencias registradas.');
@@ -218,6 +247,8 @@ class PreNominaController extends Controller
 
     public function crearPeriodo(Request $request): RedirectResponse
     {
+        [$companyId] = $this->actor($request);
+
         $validated = $request->validate([
             'title' => 'required|string',
             'frequency' => 'required|string',
@@ -227,7 +258,7 @@ class PreNominaController extends Controller
             'type' => 'nullable|string',
         ]);
 
-        $newId = $this->preNominaService->createPeriod($validated);
+        $newId = $this->preNominaService->createPeriod($companyId, $validated);
 
         return redirect()->route('pre-nomina.index', ['period' => $newId])
             ->with('success', 'Nuevo período de pre-nómina creado y calculado en la base de datos.');
@@ -235,10 +266,11 @@ class PreNominaController extends Controller
 
     public function cambiarEstado(Request $request): RedirectResponse
     {
+        [$companyId] = $this->actor($request);
         $periodId = (int) $request->input('periodId');
         $status = (string) $request->input('status', 'Borrador');
 
-        $this->preNominaService->updatePeriodStatus($periodId, $status);
+        abort_unless($this->preNominaService->updatePeriodStatus($companyId, $periodId, $status), 404);
 
         return back()->with('success', "Estado del período actualizado a {$status}.");
     }
