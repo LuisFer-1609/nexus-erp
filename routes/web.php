@@ -74,8 +74,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::post('labels', [LeadController::class, 'label'])->name('labels.store');
                 Route::delete('labels/{label}', [LeadController::class, 'removeLabel'])->whereNumber('label')->name('labels.destroy');
             });
-            Route::get('clientes', [CrmController::class, 'clientes'])->name('clientes');
-            Route::get('clientes/{cliente}', [CrmController::class, 'cliente'])->name('clientes.show');
             Route::get('configuracion', [CrmController::class, 'configuracion'])->middleware(EnsureCompanyRole::class.':Administrador')->name('configuracion');
         });
 

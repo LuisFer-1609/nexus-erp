@@ -110,7 +110,7 @@ Los importes son estimados; verifícalos antes de pagar.
 
 ### 5.6 CRM y campañas de Meta
 
-> La conexión con Meta requiere que el servidor tenga configuradas sus claves. Actualmente faltan, así que estas funciones de conexión no están disponibles en producción.
+> Solo un **Administrador** puede abrir **Configuración** para conectar Meta. Necesitas una cuenta de Facebook con acceso al Business Manager y a sus cuentas publicitarias.
 
 1. En **Configuración**, conecta tu cuenta de Meta y selecciona el Business Manager.
 2. En **Campañas**, vincula las cuentas publicitarias, elige fechas y pulsa **Consultar**.
