@@ -119,12 +119,11 @@ const modules: {
         icon: Megaphone,
         eyebrow: 'CRM y campañas',
         title: 'Cada lead de Meta llega a tu CRM, no a una hoja suelta.',
-        text: 'Conecta tu Business Manager, vincula las cuentas publicitarias y páginas, e importa los leads de tus formularios. Después das seguimiento a cada cliente y consultas cómo rinde cada campaña.',
+        text: 'Conecta tu Business Manager, vincula las cuentas publicitarias y páginas, e importa los leads de tus formularios. Después das seguimiento a cada lead y consultas cómo rinde cada campaña.',
         points: [
             'Conexión con Meta desde Configuración, con OAuth',
             'Campañas por cuenta publicitaria y rango de fechas',
             'Importación de leads de formularios de Meta',
-            'Ficha de cliente con sus datos de contacto y origen',
         ],
     },
     {

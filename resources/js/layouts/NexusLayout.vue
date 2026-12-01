@@ -22,7 +22,6 @@ import {
     Smartphone,
     Store,
     UserRound,
-    Users,
     WalletCards,
     X,
 } from '@lucide/vue';
@@ -99,12 +98,6 @@ const navSections: NavSection[] = [
                 label: 'Leads',
                 href: '/crm/leads',
                 icon: Contact,
-                roles: CRM_ROLES,
-            },
-            {
-                label: 'Clientes',
-                href: '/crm/clientes',
-                icon: Users,
                 roles: CRM_ROLES,
             },
             {
@@ -298,7 +291,6 @@ const routeTransitionDirection = ref<'up' | 'down' | 'left' | 'right'>('up');
 const routeOrder = [
     '/dashboard',
     '/crm/leads',
-    '/crm/clientes',
     '/crm/configuracion',
     '/checadas',
     '/pre-nomina/empleados',
