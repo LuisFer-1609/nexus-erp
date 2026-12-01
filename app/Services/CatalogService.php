@@ -211,6 +211,7 @@ class CatalogService
                 BusinessType::DESCRIPCION => $data['descripcion'] ?? null,
                 BusinessType::CREATED_USER_ID => $userId,
             ]),
+            default => abort(404),
         };
     }
 
@@ -255,6 +256,7 @@ class CatalogService
                 BusinessType::NAME => $data['name'],
                 BusinessType::DESCRIPCION => $data['descripcion'] ?? null,
             ],
+            default => abort(404),
         };
 
         $record->fill([...$attributes, 'updated_user_id' => $userId]);
@@ -285,6 +287,7 @@ class CatalogService
             'conceptos' => PayrollConcept::query()->where(PayrollConcept::COMPANY_ID, $companyId)->findOrFail($id),
             'nacionalidades' => Nationality::query()->findOrFail($id),
             'tipos-negocio' => BusinessType::query()->findOrFail($id),
+            default => abort(404),
         };
     }
 
@@ -377,6 +380,7 @@ class CatalogService
                 'name' => ['required', 'string', 'max:100'],
                 'descripcion' => ['nullable', 'string', 'max:255'],
             ],
+            default => abort(404),
         };
 
         $messages = [

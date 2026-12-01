@@ -92,6 +92,17 @@ return [
             'whatsapp_links',
         ],
 
+        // Datos que cambian minuto a minuto: nunca se contestan con lo indexado, siempre se consultan en vivo.
+        'live_tables' => ['attendances', 'time_checks'],
+
+        // Valores internos que el usuario ve (y puede filtrar) en español.
+        'value_labels' => [
+            'attendances.status' => [
+                'on_time' => 'A tiempo', 'late' => 'Retardo', 'early_leave' => 'Salida anticipada',
+                'out_of_shift' => 'Fuera de horario', 'absent' => 'Falta', 'day_off' => 'Descanso',
+            ],
+        ],
+
         // Columnas que jamás entran al asistente (contraseñas, tokens, datos personales sensibles).
         // Se compara contra el nombre de la columna; se admite * como comodín.
         'sensitive_columns' => [

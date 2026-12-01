@@ -28,7 +28,7 @@ return [
     ],
 
     'resend' => [
-        'key' => env('RESEND_API_KEY'),
+        'key' => env('API_KEY_RESEND', env('RESEND_API_KEY')),
     ],
 
     'ses' => [

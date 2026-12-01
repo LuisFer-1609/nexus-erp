@@ -196,27 +196,71 @@ export function createSentTracker(limit = 500) {
  */
 export const NEXUS_MARK = '\u2063';
 
-const INVOCATION =
-    /^\s*(?:@|(?:hey|oye|hola|ok|ey|okay)[\s,]+)?nexus\b[\s,.:;!-]*/iu;
-const MENTION = /(^|\s)@nexus\b[\s,.:;!?]*/iu;
+/** Saludo o nada antes del nombre: «Nexus…», «Oye Nexus…», «¿Nexus…?». */
+const GREETING_ONLY =
+    /^[\s¡¿"'(]*(?:(?:hey|oye|hola|ok|okay|ey|buenas|buenos\s+d[ií]as|buenas\s+(?:tardes|noches))[\s,.!:]*)*$/iu;
+
+/** Una petición justo antes del nombre: «dime nexus…», «hazme nexus…». */
+const REQUEST_BEFORE =
+    /(?:^|[\s¡¿])(?:dime|dame|hazme|ay[uú]dame|mu[eé]strame|expl[ií]came|m[aá]ndame|p[aá]same|genera|haz|crea|prepara|calcula|revisa|busca|mira|puedes|podr[ií]as|necesito|quiero)[\s,]*$/iu;
+
+/** Palabras que indican que hablan DE Nexus, no A Nexus: «el sistema nexus», «a nexus». */
+const ABOUT_BEFORE =
+    /(?:^|\s)(?:el|la|los|las|del|al|de|a|con|en|sobre|por|para|que|sistema|plataforma|app|aplicaci[oó]n|bot|asistente|mi|tu|su|este|ese|esta|esa|como|usar|uso|usando|probar|probando|abrir|instal[eé]|instalar)\s*$/iu;
+
+/** Lo que sigue al nombre cuando se usa para llamarlo: puntuación, cortesía o fin del texto. */
+const VOCATIVE_AFTER =
+    /^\s*(?:[,;:!?¡¿.…)]|(?:porfa|por\s+favor|plis|pls|gracias)\b|$)/iu;
+
+const NAME = /(^|[^\p{L}\p{N}_@])(@?)nexus(?![\p{L}\p{N}_])/giu;
 
 /**
- * ¿El mensaje invoca a Nexus? Debe empezar con «Nexus» («Nexus, ¿…?», «Oye Nexus…»)
- * o mencionar «@nexus». Devuelve el texto sin la invocación.
+ * ¿El mensaje le habla a Nexus? Se reconoce su nombre al inicio, al final o en medio
+ * cuando se usa para llamarlo («¿cuántos leads hay, Nexus?», «dime nexus cuántos…»),
+ * y siempre con «@nexus». No se activa cuando solo hablan de él («el sistema nexus está
+ * lento», «le pregunté a nexus»). Devuelve el texto sin el nombre.
  */
 export function parseInvocation(text) {
     const value = String(text ?? '');
-    const start = INVOCATION.exec(value);
 
-    if (start) {
-        return { invoked: true, rest: value.slice(start[0].length).trim() };
-    }
+    for (const match of value.matchAll(NAME)) {
+        const start = match.index + match[1].length;
+        const end = match.index + match[0].length;
+        const mention = match[2] === '@';
+        const before = value.slice(0, start);
+        const after = value.slice(end);
 
-    if (MENTION.test(value)) {
-        return { invoked: true, rest: value.replace(MENTION, ' ').trim() };
+        const atStart = GREETING_ONLY.test(before);
+        const called =
+            mention ||
+            atStart ||
+            /[,;:!?.¡¿]\s*$/u.test(before) ||
+            (VOCATIVE_AFTER.test(after) && !ABOUT_BEFORE.test(before)) ||
+            REQUEST_BEFORE.test(before);
+
+        if (!called) {
+            continue;
+        }
+
+        return {
+            invoked: true,
+            rest: withoutName(atStart ? '' : before, after),
+        };
     }
 
     return { invoked: false, rest: value.trim() };
+}
+
+/** Une lo que había antes y después del nombre, sin comas ni espacios sobrantes. */
+function withoutName(before, after) {
+    const head = before.replace(/[\s,;:]+$/u, '');
+    const tail = after.replace(/^[\s,;:-]+/u, '');
+
+    if (head === '') {
+        return tail.replace(/^[.!]+\s*/u, '').trim();
+    }
+
+    return (/^[?!.…)]/u.test(tail) ? head + tail : `${head} ${tail}`).trim();
 }
 
 /**
@@ -309,11 +353,13 @@ export function invocationContext(
     const quoted = quotedOf(message.message);
     const quotedFromNexus = Boolean(
         quoted &&
-            (isOwnSent(quoted.id) ||
-                (isNexusReply(quoted.text) &&
-                    own.includes(bareJid(quoted.participant)))),
+        (isOwnSent(quoted.id) ||
+            (isNexusReply(quoted.text) &&
+                own.includes(bareJid(quoted.participant)))),
     );
-    const withOrigin = quoted ? { ...quoted, fromNexus: quotedFromNexus } : null;
+    const withOrigin = quoted
+        ? { ...quoted, fromNexus: quotedFromNexus }
+        : null;
 
     const owner = { name: ownerName || null };
 
@@ -345,7 +391,9 @@ export function invocationContext(
     }
 
     const fromOwner = Boolean(key.fromMe);
-    const senderName = fromOwner ? ownerName || null : (message.pushName ?? null);
+    const senderName = fromOwner
+        ? ownerName || null
+        : (message.pushName ?? null);
     // Quien escribe: en un grupo, el participante; en un chat individual, la otra persona.
     // Se envían su número y su LID (si los hay) para reconocerlo aunque cambie la forma.
     const senderIds = fromOwner

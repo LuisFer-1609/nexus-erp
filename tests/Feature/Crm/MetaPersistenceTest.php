@@ -76,6 +76,7 @@ test('lead import is idempotent and preserves CRM edits', function () {
         'created_at' => now(), 'updated_at' => now(),
     ]);
     Http::fake([
+        '*/555?fields=access_token' => Http::response(['access_token' => 'page-token']),
         '*/555/leadgen_forms*' => Http::response(['data' => [['id' => '777', 'name' => 'Formulario']]]),
         '*/777/leads*' => Http::response(['data' => [[
             'id' => '999', 'form_id' => '777', 'campaign_id' => '456',
@@ -88,6 +89,10 @@ test('lead import is idempotent and preserves CRM edits', function () {
 
     $importer = app(ImportMetaLeads::class);
     expect($importer->company($companyId)['imported'])->toBe(1);
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/555/leadgen_forms')
+        && $request->hasHeader('Authorization', 'Bearer page-token'));
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/777/leads')
+        && $request->hasHeader('Authorization', 'Bearer page-token'));
     DB::table('leads')->where('meta_lead_id', '999')->update(['priority' => 'alta']);
     expect($importer->company($companyId)['imported'])->toBe(0)
         ->and(DB::table('leads')->where('meta_lead_id', '999')->value('priority'))->toBe('alta')

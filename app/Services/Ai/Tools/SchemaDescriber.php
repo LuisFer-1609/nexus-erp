@@ -22,7 +22,7 @@ final class SchemaDescriber
     {
         $lines = [];
 
-        foreach ($this->catalog->indexable() as $table) {
+        foreach ($this->catalog->queryable() as $table) {
             $columns = [];
             foreach ($table->columns as $column) {
                 if (! $this->policy->isQueryable($column)) {
@@ -33,7 +33,12 @@ final class SchemaDescriber
                 $columns[] = $column->name.($foreign !== null ? '→'.$foreign['table'] : '').' ('.$this->type($column).')';
             }
 
-            $lines[] = '- '.$table->name.': '.implode(', ', $columns);
+            $kind = match (true) {
+                $table->isSharedCatalog() => ' [catálogo compartido por todas las empresas]',
+                $this->catalog->isCompanyCatalog($table) => ' [catálogo de la empresa]',
+                default => '',
+            };
+            $lines[] = '- '.$table->name.$kind.': '.implode(', ', $columns);
         }
 
         return implode("\n", $lines);
@@ -44,6 +49,8 @@ final class SchemaDescriber
         return match (true) {
             $column->isBoolean() => 'sí/no',
             $column->isDate() => 'fecha',
+            str_ends_with($column->name, '_seconds') => 'duración, se entrega ya convertida a h/min/s',
+            str_ends_with($column->name, '_minutes') => 'número de minutos',
             $column->isNumber() => 'número',
             default => 'texto',
         };

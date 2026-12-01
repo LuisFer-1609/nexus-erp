@@ -31,6 +31,15 @@ final class TableDefinition
         return null;
     }
 
+    /**
+     * Catálogo común a todas las empresas (nacionalidades, tipos de negocio…). No puede
+     * apuntar a datos de una empresa: si lo hiciera, tendría un camino hacia ella.
+     */
+    public function isSharedCatalog(): bool
+    {
+        return $this->tenantPath === null && $this->primaryKey !== null && $this->reason === SchemaCatalog::GLOBAL_REASON;
+    }
+
     public function hasColumn(string $name): bool
     {
         return $this->column($name) !== null;

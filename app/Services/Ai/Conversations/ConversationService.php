@@ -7,6 +7,7 @@ use App\Models\NexusAttachment;
 use App\Models\NexusConversation;
 use App\Models\NexusMessage;
 use App\Models\User;
+use App\Support\ActiveCompany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,14 +30,14 @@ class ConversationService
 
     public function find(User $user, string $id): ?NexusConversation
     {
-        if (! Str::isUuid($id) || $user->company_id === null) {
+        if (! Str::isUuid($id) || ActiveCompany::of($user) === null) {
             return null;
         }
 
         return NexusConversation::query()
             ->whereKey($id)
             ->where(NexusConversation::USER_ID, $user->id)
-            ->where(NexusConversation::COMPANY_ID, $user->company_id)
+            ->where(NexusConversation::COMPANY_ID, ActiveCompany::of($user))
             ->first();
     }
 
@@ -52,7 +53,7 @@ class ConversationService
     {
         $query = NexusConversation::query()
             ->where(NexusConversation::USER_ID, $user->id)
-            ->where(NexusConversation::COMPANY_ID, $user->company_id)
+            ->where(NexusConversation::COMPANY_ID, ActiveCompany::of($user))
             ->orderByDesc(NexusConversation::LAST_MESSAGE_AT)
             ->limit(self::LIST_LIMIT);
 
@@ -77,12 +78,12 @@ class ConversationService
             ->get()
             ->keyBy(NexusMessage::CONVERSATION_ID);
 
-        return $conversations->map(static fn (NexusConversation $c): array => [
+        return array_values($conversations->map(static fn (NexusConversation $c): array => [
             'id' => $c->id,
             'title' => $c->title,
             'last_message_at' => $c->last_message_at?->toIso8601String(),
-            'preview' => self::excerpt($latest->get($c->id)?->body ?? '', 90),
-        ])->values()->all();
+            'preview' => self::excerpt($latest->get($c->id)->body ?? '', 90),
+        ])->all());
     }
 
     /**
@@ -116,7 +117,7 @@ class ConversationService
     public function create(User $user, string $title): NexusConversation
     {
         return NexusConversation::query()->create([
-            NexusConversation::COMPANY_ID => $user->company_id,
+            NexusConversation::COMPANY_ID => ActiveCompany::of($user),
             NexusConversation::USER_ID => $user->id,
             NexusConversation::TITLE => Str::limit(trim($title) !== '' ? trim($title) : 'Conversación nueva', 60, '…'),
             NexusConversation::LAST_MESSAGE_AT => now(),
@@ -240,7 +241,7 @@ class ConversationService
      */
     public function deleteMessage(NexusConversation $conversation, NexusMessage $message): bool
     {
-        $this->deleteFiles($message->attachments()->pluck(NexusAttachment::PATH)->all());
+        $this->deleteFiles(array_values($message->attachments()->pluck(NexusAttachment::PATH)->all()));
         $message->delete();
 
         if (! $conversation->messages()->exists()) {
@@ -262,7 +263,7 @@ class ConversationService
             ->pluck(NexusAttachment::PATH)
             ->all();
 
-        $this->deleteFiles($paths);
+        $this->deleteFiles(array_values($paths));
         $conversation->delete();
     }
 
@@ -275,7 +276,7 @@ class ConversationService
     {
         $owned = NexusConversation::query()
             ->where(NexusConversation::USER_ID, $user->id)
-            ->where(NexusConversation::COMPANY_ID, $user->company_id);
+            ->where(NexusConversation::COMPANY_ID, ActiveCompany::of($user));
 
         $ids = (clone $owned)->pluck(NexusConversation::ID)->all();
         if ($ids === []) {
@@ -289,7 +290,7 @@ class ConversationService
             ->pluck(NexusAttachment::PATH)
             ->all();
 
-        $this->deleteFiles($paths);
+        $this->deleteFiles(array_values($paths));
 
         return $owned->delete();
     }
@@ -329,7 +330,7 @@ class ConversationService
             ->mapWithKeys(static fn (AiPendingAction $a): array => [$a->id => self::actionStatus($a)])
             ->all();
 
-        return $messages->map(fn (NexusMessage $m): array => $this->payload($m, $statuses))->values()->all();
+        return array_values($messages->map(fn (NexusMessage $m): array => $this->payload($m, $statuses))->all());
     }
 
     /**

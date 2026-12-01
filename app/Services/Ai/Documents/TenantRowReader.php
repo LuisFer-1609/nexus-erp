@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai\Documents;
 
+use App\Services\Ai\LocalTime;
 use App\Services\Ai\Schema\TableDefinition;
 use Generator;
 use Illuminate\Database\Query\Builder;
@@ -27,6 +28,10 @@ final class TenantRowReader
         }
 
         $last = null;
+        $dateTimes = array_values(array_map(
+            static fn ($c): string => $c->name,
+            array_filter($table->columns, static fn ($c): bool => $c->isDateTime()),
+        ));
 
         do {
             $query = $this->baseQuery($table, $companyId);
@@ -39,6 +44,11 @@ final class TenantRowReader
             foreach ($rows as $row) {
                 $values = (array) $row;
                 $last = $values[$primary];
+
+                // Para la búsqueda, las fechas con hora se guardan en hora local, como las ve el usuario.
+                foreach ($dateTimes as $name) {
+                    $values[$name] = LocalTime::fromUtc($values[$name] ?? null);
+                }
 
                 yield $values;
             }
@@ -53,7 +63,17 @@ final class TenantRowReader
     public function baseQuery(TableDefinition $table, ?int $companyId): Builder
     {
         $path = $table->tenantPath;
-        assert($path !== null);
+
+        // Catálogo compartido: es el mismo para todas las empresas, no hay nada que filtrar.
+        if ($path === null) {
+            if (! $table->isSharedCatalog()) {
+                throw new \LogicException("La tabla {$table->name} no tiene empresa y no es un catálogo compartido.");
+            }
+
+            $query = DB::table($table->name.' as t0')->select('t0.*');
+
+            return $table->hasColumn('deleted_at') ? $query->whereNull('t0.deleted_at') : $query;
+        }
 
         $query = DB::table($table->name.' as t0')->select('t0.*');
 

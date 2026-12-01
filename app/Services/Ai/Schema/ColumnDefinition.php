@@ -44,6 +44,12 @@ final class ColumnDefinition
         return in_array($this->dataType, self::DATE_TYPES, true);
     }
 
+    /** Fecha con hora (se guarda en UTC); las columnas solo de fecha o de hora no lo son. */
+    public function isDateTime(): bool
+    {
+        return in_array($this->dataType, ['datetime', 'timestamp'], true);
+    }
+
     public function isBinary(): bool
     {
         return in_array($this->dataType, self::BINARY_TYPES, true);

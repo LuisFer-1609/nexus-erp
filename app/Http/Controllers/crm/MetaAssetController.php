@@ -63,7 +63,7 @@ class MetaAssetController extends Controller
     public function unlinkAccount(Request $request, MetaAccess $access, string $accountId): RedirectResponse
     {
         $access->assertManage($request);
-        abort_unless(preg_match('/^\d+$/', $accountId), 404);
+        abort_unless(preg_match('/^\d+$/', $accountId) === 1, 404);
 
         $deleted = DB::table('meta_ad_accounts')
             ->where('company_id', $access->companyId($request))

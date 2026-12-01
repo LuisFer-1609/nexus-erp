@@ -110,8 +110,8 @@ class EmployeeService
             : Attendance::query()
                 ->whereIn(Attendance::EMPLOYEE_ID, $employeeIds)
                 ->selectRaw("employee_id,
-                    count(*) as total,
-                    sum(case when status in ('on_time', 'presente', 'late', 'retardo') then 1 else 0 end) as attended,
+                    count(distinct attendance_date) as total,
+                    count(distinct case when status in ('on_time', 'presente', 'late', 'retardo', 'early_leave') then attendance_date end) as attended,
                     sum(case when status in ('late', 'retardo') then 1 else 0 end) as delays,
                     sum(case when status in ('absent', 'falta') then 1 else 0 end) as absences")
                 ->groupBy(Attendance::EMPLOYEE_ID)
@@ -145,15 +145,15 @@ class EmployeeService
                 'contact' => (string) ($user->getAttribute(NexusUser::PHONE) ?: '—'),
                 'nickname' => (string) ($user->getAttribute(NexusUser::NICKNAME) ?? ''),
                 'role_id' => (int) ($user->getAttribute(NexusUser::ROLE_ID) ?? self::ROLE_GENERAL),
-                'role_name' => (string) ($user->role?->getAttribute(Role::NAME) ?? 'General'),
+                'role_name' => (string) (data_get($user, 'role.'.Role::NAME) ?? 'General'),
                 'area_id' => (int) $emp->area_id,
-                'area' => (string) ($emp->area?->getAttribute(Area::NAME) ?? 'Sin área'),
+                'area' => (string) (data_get($emp, 'area.'.Area::NAME) ?? 'Sin área'),
                 'position_id' => (int) $emp->position_id,
-                'role' => (string) ($emp->position?->getAttribute(Position::NAME) ?? 'Sin puesto'),
+                'role' => (string) (data_get($emp, 'position.'.Position::NAME) ?? 'Sin puesto'),
                 'nationality_id' => (int) $emp->nationality_id,
-                'nationality_name' => (string) ($emp->nationality?->getAttribute(Nationality::NATIONALITY) ?? ''),
+                'nationality_name' => (string) (data_get($emp, 'nationality.'.Nationality::NATIONALITY) ?? ''),
                 'payroll_frequency_id' => (int) $emp->payroll_frequency_id,
-                'frequency_name' => (string) ($emp->payrollFrequency?->getAttribute(PayrollFrequency::NAME) ?? ''),
+                'frequency_name' => (string) (data_get($emp, 'payrollFrequency.'.PayrollFrequency::NAME) ?? ''),
                 'sex' => (string) ($emp->sex ?? ''),
                 'curp' => (string) ($emp->curp ?? ''),
                 'ssn' => (string) ($emp->ssn ?? ''),

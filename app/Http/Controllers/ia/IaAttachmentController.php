@@ -7,6 +7,7 @@ use App\Models\NexusAttachment;
 use App\Models\NexusConversation;
 use App\Models\User;
 use App\Services\Ai\Documents\PdfPreview;
+use App\Support\ActiveCompany;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
@@ -53,9 +54,9 @@ class IaAttachmentController extends Controller
         abort_unless(
             $user instanceof User
                 && $conversation instanceof NexusConversation
-                && $user->company_id !== null
+                && ActiveCompany::of($user) !== null
                 && $conversation->user_id === $user->id
-                && $conversation->company_id === $user->company_id,
+                && $conversation->company_id === ActiveCompany::of($user),
             404,
         );
         abort_unless(Storage::disk('local')->exists($attachment->path), 404);

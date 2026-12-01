@@ -9,7 +9,6 @@ use App\Models\Nexus\WorkSchedule;
 use App\Models\TimeCheck;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Str;
 
 /**
  * Sincroniza las checadas (time_checks) con la tabla `attendances` para calcular
@@ -19,7 +18,8 @@ use Illuminate\Support\Str;
 class TimeCheckAttendanceSync
 {
     public function __construct(
-        private readonly AttendanceCalculator $calculator,
+        private readonly AttendanceDay $day,
+        private readonly PreNominaService $preNomina,
     ) {}
 
     public function resolveEmployee(User $user): ?Employee
@@ -38,24 +38,19 @@ class TimeCheckAttendanceSync
             return null;
         }
 
-        $candidates = Employee::query()
-            ->with(['user', 'area', 'position', 'workSchedules'])
-            ->where('status', 'activo')
-            ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, (int) $user->company_id))
-            ->get();
+        // Vínculo exacto: el empleado apunta al mismo usuario del ERP que esta cuenta.
+        if ($user->erp_user_id !== null) {
+            $byAccount = Employee::query()
+                ->with(['user', 'area', 'position', 'workSchedules'])
+                ->where(Employee::ID_USER, (int) $user->erp_user_id)
+                ->where(Employee::STATUS, 'activo')
+                ->whereHas('user', fn ($q) => $q->where(NexusUser::COMPANY_ID, (int) $user->company_id))
+                ->first();
 
-        $targetName = $this->normalizeText($user->name);
-        $emailLocal = $this->normalizeText(Str::before($user->email, '@'));
+            if ($byAccount !== null) {
+                $user->forceFill([User::EMPLOYEE_ID => $byAccount->id])->save();
 
-        foreach ($candidates as $candidate) {
-            $fullName = $this->normalizeText(trim($candidate->user->name.' '.($candidate->user->last_name ?? '')));
-            $nickname = $this->normalizeText((string) ($candidate->user->nickname ?? ''));
-
-            if ($fullName !== '' && $fullName === $targetName) {
-                return $candidate;
-            }
-            if ($nickname !== '' && $nickname === $emailLocal) {
-                return $candidate;
+                return $byAccount;
             }
         }
 
@@ -76,6 +71,32 @@ class TimeCheckAttendanceSync
             ->first();
     }
 
+    /**
+     * Registra en Asistencias todas las checadas de la cuenta que aún no lo están, en
+     * orden. Así, cuando la cuenta queda vinculada a un empleado, su bitácora se completa.
+     * Devuelve la asistencia de la última checada, o null si no hay empleado vinculado.
+     */
+    public function syncPending(User $user): ?Attendance
+    {
+        $pending = TimeCheck::query()
+            ->where('user_id', $user->id)
+            ->whereNull('attendance_id')
+            ->orderBy('checked_at')
+            ->orderBy('id')
+            ->get();
+
+        $last = null;
+        foreach ($pending as $check) {
+            $attendance = $this->sync($check, $user);
+            if ($attendance === null) {
+                return null;
+            }
+            $last = $attendance;
+        }
+
+        return $last;
+    }
+
     public function sync(TimeCheck $check, User $user): ?Attendance
     {
         $employee = $this->resolveEmployee($user);
@@ -86,46 +107,13 @@ class TimeCheckAttendanceSync
         $tz = (string) config('nexus_ai.report_timezone', 'America/Mexico_City');
         $localAt = CarbonImmutable::instance($check->checked_at)->setTimezone($tz);
         $localTime = $localAt->format('H:i:s');
-        $attendanceDate = $this->resolveAttendanceDate($check, $employee, $localAt, $tz);
+        $attendance = $check->is_entry
+            ? $this->openRecord($employee, $localAt->toDateString())
+            : $this->recordToClose($check, $employee, $localAt->toDateString());
 
-        $attendance = Attendance::query()->firstOrNew([
-            Attendance::EMPLOYEE_ID => $employee->id,
-            Attendance::ATTENDANCE_DATE => $attendanceDate->toDateString(),
-        ]);
-
-        if ($check->is_entry) {
-            if ($attendance->check_in === null) {
-                $attendance->check_in = $localTime;
-            }
-        } else {
-            $attendance->check_out = $localTime;
-        }
-
-        $schedule = $this->scheduleForDate($employee, $attendanceDate);
-
-        if ($schedule !== null) {
-            $attendance->expected_check_in = $schedule->check_in_time;
-            $attendance->expected_check_out = $schedule->check_out_time;
-
-            if ($attendance->check_in !== null) {
-                $calculated = $this->calculator->calculate(
-                    $schedule,
-                    $attendance->check_in,
-                    $attendance->check_out,
-                );
-                $attendance->late_minutes = $calculated['late_minutes'];
-                $attendance->overtime_hours = number_format($calculated['overtime_hours'], 2, '.', '');
-                $attendance->status = $calculated['status'];
-            } else {
-                $attendance->late_minutes = 0;
-                $attendance->overtime_hours = '0.00';
-                $attendance->status = $schedule->is_rest_day ? 'day_off' : 'on_time';
-            }
-        } else {
-            $attendance->late_minutes = (int) ($attendance->late_minutes ?? 0);
-            $attendance->overtime_hours = $attendance->overtime_hours ?? '0.00';
-            $attendance->status = $attendance->status ?: 'on_time';
-        }
+        $attendance->fill($check->is_entry
+            ? ['check_in' => $localTime, 'status' => Attendance::STATUS_ON_TIME]
+            : ['check_out' => $localTime]);
 
         if (! $attendance->exists) {
             $attendance->created_user_id = $user->id;
@@ -138,56 +126,48 @@ class TimeCheckAttendanceSync
         $check->attendance_id = $attendance->id;
         $check->save();
 
-        return $attendance;
+        $date = $attendance->attendance_date->toDateString();
+        $this->day->recalculate($employee->id, $date, $this->scheduleForDate($employee, CarbonImmutable::parse($date)));
+        $this->preNomina->syncEmployeeDate($employee->id, $date);
+
+        return $attendance->refresh();
     }
 
-    private function resolveAttendanceDate(
-        TimeCheck $check,
-        Employee $employee,
-        CarbonImmutable $localAt,
-        string $tz,
-    ): CarbonImmutable {
-        if ($check->is_entry) {
-            return $localAt->startOfDay();
-        }
-
-        $today = $localAt->startOfDay();
-        $todayAttendance = Attendance::query()
+    /** Cada entrada abre un registro nuevo; solo aprovecha el de una falta que se haya anotado ese día. */
+    private function openRecord(Employee $employee, string $date): Attendance
+    {
+        return Attendance::query()
             ->where(Attendance::EMPLOYEE_ID, $employee->id)
-            ->whereDate(Attendance::ATTENDANCE_DATE, $today->toDateString())
-            ->first();
+            ->whereDate(Attendance::ATTENDANCE_DATE, $date)
+            ->whereNull(Attendance::CHECK_IN)
+            ->whereNull(Attendance::CHECK_OUT)
+            ->first() ?? $this->newRecord($employee, $date);
+    }
 
-        if ($todayAttendance !== null) {
-            return $today;
-        }
-
-        // Si checó entrada antes de medianoche y sale al día siguiente, se asocia a esa entrada.
-        $previousEntry = TimeCheck::query()
+    /** La salida cierra el registro de su entrada, aunque haya sido antes de medianoche. */
+    private function recordToClose(TimeCheck $check, Employee $employee, string $date): Attendance
+    {
+        $entry = TimeCheck::query()
             ->where('user_id', $check->user_id)
             ->where('id', '<', $check->id)
-            ->where('is_entry', true)
+            ->where('employee_id', $employee->id)
             ->orderByDesc('checked_at')
             ->orderByDesc('id')
             ->first();
 
-        if ($previousEntry !== null) {
-            $entryDate = CarbonImmutable::instance($previousEntry->checked_at)->setTimezone($tz)->startOfDay();
-            $entryAttendance = Attendance::query()
-                ->where(Attendance::EMPLOYEE_ID, $employee->id)
-                ->whereDate(Attendance::ATTENDANCE_DATE, $entryDate->toDateString())
-                ->whereNull(Attendance::CHECK_OUT)
-                ->first();
+        $open = $entry?->is_entry
+            ? Attendance::query()->whereKey($entry->attendance_id)->whereNull(Attendance::CHECK_OUT)->first()
+            : null;
 
-            if ($entryAttendance !== null) {
-                return $entryDate;
-            }
-        }
-
-        return $today;
+        return $open ?? $this->newRecord($employee, $date);
     }
 
-    private function normalizeText(string $value): string
+    private function newRecord(Employee $employee, string $date): Attendance
     {
-        return Str::ascii(mb_strtolower(trim((string) preg_replace('/\s+/', ' ', $value))));
+        return new Attendance([
+            Attendance::EMPLOYEE_ID => $employee->id,
+            Attendance::ATTENDANCE_DATE => $date,
+            Attendance::STATUS => Attendance::STATUS_ON_TIME,
+        ]);
     }
 }

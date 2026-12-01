@@ -1,11 +1,11 @@
 <?php
 
-
 use App\Http\Controllers\admin\CompanyController;
 use App\Http\Controllers\admin\CompanyUserController;
 use App\Http\Controllers\admin\PlatformAdminController;
 use App\Http\Controllers\ChecadasController;
 use App\Http\Controllers\crm\CrmController;
+use App\Http\Controllers\crm\LeadController;
 use App\Http\Controllers\crm\MetaAssetController;
 use App\Http\Controllers\crm\MetaCampaignController;
 use App\Http\Controllers\crm\MetaConnectionController;
@@ -20,6 +20,7 @@ use App\Http\Controllers\ia\IaReportController;
 use App\Http\Controllers\ia\WhatsappController;
 use App\Http\Controllers\preNomina\CatalogosController;
 use App\Http\Controllers\preNomina\PreNominaController;
+use App\Http\Controllers\soporte\SoporteController;
 use App\Http\Middleware\EnsureCompanyRole;
 use App\Http\Middleware\EnsureCompanyUser;
 use App\Http\Middleware\EnsurePlatformAdmin;
@@ -28,7 +29,10 @@ use Illuminate\Support\Facades\Route;
 Route::inertia('/', 'Welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('home', fn () => redirect()->route(auth()->user()->is_platform_admin ? 'admin.index' : 'dashboard'))->name('app.home');
+    Route::get('home', fn () => redirect()->route(auth()->user()->is_platform_admin ? 'admin.index' : (auth()->user()->is_support ? 'soporte.index' : 'dashboard')))->name('app.home');
+
+    Route::get('soporte/empresas', [SoporteController::class, 'index'])->name('soporte.index');
+    Route::post('soporte/empresa', [SoporteController::class, 'select'])->name('soporte.seleccionar');
 
     Route::prefix('admin')->name('admin.')->middleware(EnsurePlatformAdmin::class)->group(function () {
         Route::get('/', [PlatformAdminController::class, 'index'])->name('index');
@@ -60,7 +64,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('meta/campaigns/save', [MetaCampaignController::class, 'save'])->name('meta.campaigns.save');
             Route::post('meta/leads/import', [MetaLeadImportController::class, 'store'])->name('meta.leads.import');
             Route::get('campanas', [MetaCampaignController::class, 'index'])->name('campanas');
-            Route::get('leads', [CrmController::class, 'leads'])->name('leads');
+            Route::get('leads', [LeadController::class, 'index'])->name('leads');
+            Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
+            Route::prefix('leads/{lead}')->whereNumber('lead')->name('leads.')->group(function () {
+                Route::get('/', [LeadController::class, 'show'])->name('show');
+                Route::patch('/', [LeadController::class, 'update'])->name('update');
+                Route::patch('contact', [LeadController::class, 'updateContact'])->name('contact.update');
+                Route::post('comments', [LeadController::class, 'comment'])->name('comments.store');
+                Route::post('labels', [LeadController::class, 'label'])->name('labels.store');
+                Route::delete('labels/{label}', [LeadController::class, 'removeLabel'])->whereNumber('label')->name('labels.destroy');
+            });
             Route::get('clientes', [CrmController::class, 'clientes'])->name('clientes');
             Route::get('clientes/{cliente}', [CrmController::class, 'cliente'])->name('clientes.show');
             Route::get('configuracion', [CrmController::class, 'configuracion'])->middleware(EnsureCompanyRole::class.':Administrador')->name('configuracion');
@@ -120,6 +133,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('ajustar', [PreNominaController::class, 'guardarAjuste'])->name('ajustar');
             Route::post('recalcular', [PreNominaController::class, 'recalcular'])->name('recalcular');
             Route::post('crear-periodo', [PreNominaController::class, 'crearPeriodo'])->name('crear-periodo');
+            Route::delete('periodos/{period}', [PreNominaController::class, 'eliminarPeriodo'])->whereNumber('period')->name('periodos.destroy');
             Route::post('cambiar-estado', [PreNominaController::class, 'cambiarEstado'])->name('cambiar-estado');
             Route::post('aprobar-masivo', [PreNominaController::class, 'aprobarMasivo'])->name('aprobar-masivo');
         });

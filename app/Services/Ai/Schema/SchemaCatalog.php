@@ -13,11 +13,13 @@ use Illuminate\Support\Str;
  *
  * Una tabla se indexa si se puede determinar a qué empresa pertenece cada fila,
  * ya sea por una columna `company_id` propia o siguiendo llaves foráneas.
- * Los catálogos globales (sin empresa) no se indexan por sí mismos: solo se
- * usan para mostrar nombres legibles en los demás registros.
+ * Los catálogos globales (sin empresa, iguales para todas) no se indexan para la
+ * búsqueda, pero sí se pueden consultar: no contienen datos de ninguna empresa.
  */
 final class SchemaCatalog
 {
+    public const GLOBAL_REASON = 'sin empresa asociada (catálogo global)';
+
     /**
      * @param  array<string, TableDefinition>  $tables
      */
@@ -114,7 +116,7 @@ final class SchemaCatalog
             } else {
                 $path = self::findTenantPath($name, $columnsByTable, $fksByTable, $tenantTable, $tenantColumn, $maxDepth);
                 if ($path === null) {
-                    $reason = 'sin empresa asociada (catálogo global)';
+                    $reason = self::GLOBAL_REASON;
                 }
             }
 
@@ -154,6 +156,43 @@ final class SchemaCatalog
     public function indexable(): array
     {
         return array_filter($this->tables, static fn (TableDefinition $t): bool => $t->indexable);
+    }
+
+    /**
+     * Catálogo propio de una empresa (áreas, puestos, conceptos…), deducido de su forma:
+     * otras tablas lo usan para clasificar, tiene código y nombre, y no guarda fechas
+     * propias (los registros con fechas son movimientos, no catálogos).
+     */
+    public function isCompanyCatalog(TableDefinition $table): bool
+    {
+        if (! $table->indexable || ! $table->hasColumn('code') || ! $table->hasColumn('name')) {
+            return false;
+        }
+
+        foreach ($table->columns as $column) {
+            if ($column->isDate() && preg_match('/^(created|updated|deleted)_at$/', $column->name) !== 1) {
+                return false;
+            }
+        }
+
+        foreach ($this->tables as $other) {
+            if ($other->name !== $table->name && in_array($table->name, array_column($other->foreignKeys, 'table'), true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Tablas que el asistente puede consultar: las de cada empresa (siempre filtradas
+     * por la empresa del usuario) y los catálogos compartidos por todas.
+     *
+     * @return array<string, TableDefinition>
+     */
+    public function queryable(): array
+    {
+        return array_filter($this->tables, static fn (TableDefinition $t): bool => $t->indexable || $t->isSharedCatalog());
     }
 
     /**

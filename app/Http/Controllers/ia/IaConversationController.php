@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\NexusConversation;
 use App\Models\User;
 use App\Services\Ai\Conversations\ConversationService;
+use App\Support\ActiveCompany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -64,7 +65,7 @@ class IaConversationController extends Controller
     private function user(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->company_id !== null, 403);
+        abort_unless($user instanceof User && ActiveCompany::of($user) !== null, 403);
 
         return $user;
     }

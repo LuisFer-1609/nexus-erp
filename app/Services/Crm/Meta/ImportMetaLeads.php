@@ -36,8 +36,9 @@ class ImportMetaLeads
                 if ($connection->expires_at && $connection->expires_at->isPast()) {
                     throw new \RuntimeException('Meta expiró.');
                 }
-                foreach ($this->meta->leadForms($page->external_id, $connection->access_token) as $form) {
-                    foreach ($this->meta->formLeads((string) $form['id'], $connection->access_token) as $lead) {
+                $pageToken = $this->meta->pageAccessToken($page->external_id, $connection->access_token);
+                foreach ($this->meta->leadForms($page->external_id, $pageToken) as $form) {
+                    foreach ($this->meta->formLeads((string) $form['id'], $pageToken) as $lead) {
                         $totals['imported'] += $this->insert($companyId, $page->external_id, $lead);
                     }
                 }

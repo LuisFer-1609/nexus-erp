@@ -28,7 +28,7 @@ use App\Models\Nexus\User as NexusUser;
 use App\Models\Nexus\WorkSchedule;
 use App\Models\NexusConversation;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -47,13 +47,11 @@ function createActiveCompany(string $name, string $rfc): int
         'business_name' => $name.' SA de CV',
         'rfc' => $rfc,
         'is_active' => true,
-        'created_at' => now(),
-        'updated_at' => now(),
     ]);
 }
 
 /**
- * Crea un usuario autenticable de empresa con un rol específico (1=Admin, 2=Marketing, 3=RH, 4=General).
+ * Crea un usuario autenticable de empresa con un rol específico (1=Admin, 2=RH, 3=Marketing, 4=General).
  */
 function createRoleUser(int $companyId, int $roleId): User
 {
@@ -90,8 +88,6 @@ function createCompanyEmployeeWithAttendance(int $companyId, string $code): arra
         'area_id' => $areaId,
         'code' => 'POS-'.$companyId.'-'.uniqid(),
         'name' => 'Puesto '.$companyId,
-        'base_salary' => 15000,
-        'overtime_rate' => 150,
         'created_at' => now(),
         'updated_at' => now(),
     ]);
@@ -123,6 +119,7 @@ function createCompanyEmployeeWithAttendance(int $companyId, string $code): arra
         WorkSchedule::CHECK_IN_TIME => '09:00',
         WorkSchedule::CHECK_OUT_TIME => '18:00',
         WorkSchedule::IS_REST_DAY => false,
+        WorkSchedule::VALID_FROM => '2026-11-01',
     ]);
 
     $attendance = Attendance::query()->create([
@@ -163,7 +160,7 @@ test('el endpoint de login rechaza credenciales inválidas y aplica limitación 
         'password' => Hash::make('PasswordSegura#2026'),
     ]);
 
-    for ($i = 0; $i < 6; $i++) {
+    for ($i = 0; $i < 5; $i++) {
         $response = $this->post('/login', [
             'email' => $user->email,
             'password' => 'clave-incorrecta',
@@ -171,6 +168,9 @@ test('el endpoint de login rechaza credenciales inválidas y aplica limitación 
     }
 
     $response->assertSessionHasErrors('email');
+
+    // El sexto intento en el mismo minuto queda bloqueado.
+    $this->post('/login', ['email' => $user->email, 'password' => 'clave-incorrecta'])->assertTooManyRequests();
     $this->assertGuest();
 })->skip($requiresMysql, 'Las migraciones base requieren MySQL/MariaDB.');
 
@@ -211,15 +211,15 @@ test('la matriz RBAC de roles restringe estrictamente CRM, Pre-Nómina y Adminis
     $this->actingAs($platformAdmin)->get(route('checadas.index'))->assertForbidden();
     $this->actingAs($platformAdmin)->get(route('pre-nomina.index'))->assertForbidden();
 
-    // Marketing (role_id = 2) -> CRM lectura/campañas sí, CRM configuración no, Pre-Nómina no
-    $marketing = createRoleUser($companyId, 2);
+    // Marketing -> CRM lectura/campañas sí, CRM configuración no, Pre-Nómina no
+    $marketing = createRoleUser($companyId, (int) DB::table('roles')->where('name', 'Marketing')->value('id'));
     $this->actingAs($marketing)->get(route('admin.index'))->assertForbidden();
     $this->actingAs($marketing)->get(route('crm.leads'))->assertOk();
     $this->actingAs($marketing)->get(route('crm.configuracion'))->assertForbidden();
     $this->actingAs($marketing)->get(route('pre-nomina.index'))->assertForbidden();
 
-    // Recursos Humanos (role_id = 3) -> Pre-Nómina sí, CRM no
-    $rh = createRoleUser($companyId, 3);
+    // Recursos Humanos -> Pre-Nómina sí, CRM no
+    $rh = createRoleUser($companyId, (int) DB::table('roles')->where('name', 'Recursos Humanos')->value('id'));
     $this->actingAs($rh)->get(route('pre-nomina.index'))->assertOk();
     $this->actingAs($rh)->get(route('pre-nomina.empleados'))->assertOk();
     $this->actingAs($rh)->get(route('pre-nomina.asistencias'))->assertOk();
@@ -247,7 +247,7 @@ test('un usuario de la empresa A no puede ver ni alterar empleados, horarios, as
     $targetB = createCompanyEmployeeWithAttendance($companyB, 'EMP-B-999');
 
     $freqId = (int) PayrollFrequency::query()->value(PayrollFrequency::ID);
-    $periodB = PayrollPeriod::query()->create([
+    $periodB = PayrollPeriod::query()->forceCreate([
         PayrollPeriod::COMPANY_ID => $companyB,
         PayrollPeriod::PAYROLL_FREQUENCY_ID => $freqId,
         PayrollPeriod::START_DATE => '2026-11-16',
@@ -255,7 +255,7 @@ test('un usuario de la empresa A no puede ver ni alterar empleados, horarios, as
         PayrollPeriod::PAYMENT_DATE => '2026-11-30',
         PayrollPeriod::STATUS => 'Borrador',
     ]);
-    $payrollB = Payroll::query()->create([
+    $payrollB = Payroll::query()->forceCreate([
         Payroll::PAYROLL_PERIOD_ID => $periodB->id,
         Payroll::EMPLOYEE_ID => $targetB['employee']->id,
         Payroll::DAYS_WORKED => 15,
@@ -265,6 +265,7 @@ test('un usuario de la empresa A no puede ver ni alterar empleados, horarios, as
         Payroll::TOTAL_PERCEPTIONS => 7500,
         Payroll::TOTAL_DEDUCTIONS => 500,
         Payroll::NET_AMOUNT => 7000,
+        Payroll::STATUS => 'Pendiente',
     ]);
 
     $this->actingAs($rhA);
@@ -281,7 +282,7 @@ test('un usuario de la empresa A no puede ver ni alterar empleados, horarios, as
         'check_out' => '18:00',
     ])->assertNotFound();
 
-    $this->put(route('pre-nomina.empleados.horario.update', [
+    $this->put(route('pre-nomina.horarios.update', [
         'employee' => $targetB['employee'],
         'workSchedule' => $targetB['schedule'],
     ]), [
@@ -307,6 +308,7 @@ test('un usuario de la empresa A no puede ver ni alterar empleados, horarios, as
 
     // 4. Vincular cuenta de checadas a un empleado de otra empresa falla con 404
     $this->post(route('checadas.link-employee'), [
+        'user_id' => $rhA->id,
         'employee_id' => $targetB['employee']->id,
     ])->assertNotFound();
 
@@ -325,6 +327,7 @@ test('conversaciones y reportes IA están estrictamente aislados entre usuarios 
     $convB = NexusConversation::query()->create([
         'id' => (string) Str::uuid(),
         'user_id' => $userB->id,
+        'company_id' => $companyB,
         'title' => 'Nómina confidencial B',
     ]);
 
@@ -335,6 +338,7 @@ test('conversaciones y reportes IA están estrictamente aislados entre usuarios 
         'user_id' => $userB->id,
         'title' => 'Reporte Confidencial B',
         'path' => 'reports/confidencial-b.pdf',
+        'size_bytes' => 13,
     ]);
 
     $this->actingAs($userA);
@@ -397,6 +401,7 @@ test('las respuestas de vista previa de reportes PDF aplican cabeceras nosniff y
         'user_id' => $user->id,
         'title' => '<script>alert(1)</script> Reporte',
         'path' => 'reports/seguro.pdf',
+        'size_bytes' => 18,
     ]);
 
     $response = $this->actingAs($user)->get(route('ia.reportes.ver', $report));
@@ -414,7 +419,7 @@ test('el middleware ValidateCsrfToken bloquea con 419 peticiones POST/PATCH web 
     $companyId = createActiveCompany('Empresa CSRF', 'ECS010101AAA');
     $user = createRoleUser($companyId, 1);
 
-    app()->bind(ValidateCsrfToken::class, fn () => new class(app(), app('encrypter')) extends ValidateCsrfToken
+    app()->bind(PreventRequestForgery::class, fn () => new class(app(), app('encrypter')) extends PreventRequestForgery
     {
         protected function runningUnitTests(): bool
         {
@@ -422,7 +427,6 @@ test('el middleware ValidateCsrfToken bloquea con 419 peticiones POST/PATCH web 
         }
     });
 
-    $this->withMiddleware([ValidateCsrfToken::class]);
     $this->actingAs($user);
 
     // Petición con token inválido / distinto al de sesión (sobrescribe el header inyectado por TestCase::setUp)
@@ -474,7 +478,7 @@ test('Meta OAuth valida el parámetro state contra manipulación CSRF y mantiene
     // Cifrado y ocultamiento en MetaConnection
     $conn = MetaConnection::query()->create([
         'company_id' => $companyId,
-        'connected_by' => $admin->id,
+        'auth_user_id' => $admin->id,
         'access_token' => 'EAA-token-confidencial-123',
         'token_fingerprint' => hash('sha256', 'EAA-token-confidencial-123'),
     ]);

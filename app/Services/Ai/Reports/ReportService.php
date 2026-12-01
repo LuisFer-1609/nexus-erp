@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
 class ReportService
 {
     /** Secciones máximas y filas máximas por sección, para que el PDF siga siendo manejable. */
-    public const MAX_SECTIONS = 8;
+    public const MAX_SECTIONS = 12;
 
     public const MAX_ROWS_PER_SECTION = 200;
 
@@ -125,10 +125,35 @@ class ReportService
         return (string) $dompdf->output();
     }
 
-    /** «lead_stage_id» → «Lead stage», «total» → «Total». */
+    /** Nombres en español de las columnas más comunes, para cuando el modelo no da encabezados. */
+    private const HEADERS = [
+        'code' => 'Código', 'name' => 'Nombre', 'description' => 'Descripción', 'descripcion' => 'Descripción',
+        'full_name' => 'Nombre completo', 'last_name' => 'Apellido', 'nickname' => 'Usuario',
+        'email' => 'Correo', 'mail' => 'Correo', 'phone' => 'Teléfono', 'address' => 'Dirección', 'rfc' => 'RFC',
+        'country' => 'País', 'nationality' => 'Nacionalidad', 'c_pais' => 'Clave de país',
+        'days' => 'Días', 'position' => 'Orden', 'priority' => 'Prioridad', 'status' => 'Estado', 'type' => 'Tipo',
+        'is_active' => 'Activo', 'is_paid' => 'Con goce de sueldo', 'total' => 'Total', 'amount' => 'Importe',
+        'date' => 'Fecha', 'start_date' => 'Fecha de inicio', 'end_date' => 'Fecha de fin', 'hire_date' => 'Fecha de ingreso',
+        'created_at' => 'Fecha de registro', 'updated_at' => 'Última actualización',
+        'lead_stage' => 'Etapa', 'lead_source' => 'Fuente', 'area' => 'Área', 'employee' => 'Empleado',
+        'company' => 'Empresa', 'role' => 'Rol', 'business_type' => 'Tipo de negocio', 'payroll_frequency' => 'Frecuencia de pago',
+        'payroll_concept' => 'Concepto', 'payroll_concept_type' => 'Tipo de concepto', 'incident_type' => 'Tipo de incidencia',
+        'responsible_user' => 'Responsable', 'user' => 'Usuario', 'campaign' => 'Campaña', 'customer' => 'Cliente',
+    ];
+
+    /** «lead_stage_id» → «Etapa», «position_id» → «Puesto», «total» → «Total». */
     private function headerLabel(string $column): string
     {
-        $label = str_replace('_', ' ', (string) preg_replace('/_id$/', '', $column));
+        if ($column === 'position_id') {
+            return 'Puesto';
+        }
+
+        $base = (string) preg_replace('/_id$/', '', $column);
+        if (isset(self::HEADERS[$base])) {
+            return self::HEADERS[$base];
+        }
+
+        $label = str_replace('_', ' ', $base);
 
         return mb_strtoupper(mb_substr($label, 0, 1)).mb_substr($label, 1);
     }
@@ -188,6 +213,11 @@ class ReportService
         return $spanish instanceof CarbonImmutable ? $spanish->isoFormat($format) : null;
     }
 
+    /**
+     * @param  array<array-key, mixed>  $columns
+     * @param  array<array-key, mixed>  $rows
+     * @return array<array-key, mixed>
+     */
     private function numericColumns(array $columns, array $rows): array
     {
         $numeric = [];
