@@ -70,6 +70,25 @@ class GraphMetaAdapter implements MetaClient
         ]);
     }
 
+    public function pageAccessToken(string $pageId, string $userAccessToken): string
+    {
+        $this->assertId($pageId);
+
+        $response = Http::baseUrl($this->baseUrl())
+            ->withToken($userAccessToken)
+            ->acceptJson()
+            ->timeout(15)
+            ->get($pageId, ['fields' => 'access_token']);
+
+        $response->throw();
+        $token = $response->json('access_token');
+        if (! is_string($token) || $token === '') {
+            throw new RuntimeException('Meta no entregó un token para la página vinculada.');
+        }
+
+        return $token;
+    }
+
     public function leadForms(string $pageId, string $accessToken): array
     {
         $this->assertId($pageId);
