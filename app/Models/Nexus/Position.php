@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Position extends Model
 {
     use SoftDeletes;
+
     /** Nombre de la tabla. */
     public const TABLE = 'positions';
 

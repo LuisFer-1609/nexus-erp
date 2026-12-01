@@ -379,9 +379,8 @@ onMounted(() => {
                             :key="account.id"
                             :label="`${account.name} (${account.id})`"
                             :value="account.id"
-                        />
-                    </ElSelect></label
-                >
+                        /> </ElSelect
+                ></label>
                 <label class="text-sm"
                     >Desde<input
                         v-model="since"

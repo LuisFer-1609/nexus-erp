@@ -41,9 +41,27 @@ const selectableFrequencies = computed<FrequencyOption[]>(() => {
     }
 
     return [
-        { id: '1', code: 'semanal', name: 'Semanal', days: 7, employeeCount: 0 },
-        { id: '2', code: 'quincenal', name: 'Quincenal', days: 15, employeeCount: 0 },
-        { id: '3', code: 'mensual', name: 'Mensual', days: 30, employeeCount: 0 },
+        {
+            id: '1',
+            code: 'semanal',
+            name: 'Semanal',
+            days: 7,
+            employeeCount: 0,
+        },
+        {
+            id: '2',
+            code: 'quincenal',
+            name: 'Quincenal',
+            days: 15,
+            employeeCount: 0,
+        },
+        {
+            id: '3',
+            code: 'mensual',
+            name: 'Mensual',
+            days: 30,
+            employeeCount: 0,
+        },
     ];
 });
 
@@ -66,7 +84,9 @@ const addDaysIso = (isoDate: string, daysToAdd: number): string => {
     return formatDateIso(dt);
 };
 
-const defaultRangeForFrequency = (freq: FrequencyOption): { start: string; end: string } => {
+const defaultRangeForFrequency = (
+    freq: FrequencyOption,
+): { start: string; end: string } => {
     const now = new Date();
     const year = now.getFullYear();
     const month = now.getMonth();
@@ -119,8 +139,11 @@ const paymentDate = ref('');
 const groupBy = ref('Empleado');
 const annualTaxAdjustment = ref(false);
 
-const selectedFrequencyObj = computed<FrequencyOption | undefined>(() =>
-    selectableFrequencies.value.find((f) => f.id === selectedFrequencyId.value) ?? selectableFrequencies.value[0],
+const selectedFrequencyObj = computed<FrequencyOption | undefined>(
+    () =>
+        selectableFrequencies.value.find(
+            (f) => f.id === selectedFrequencyId.value,
+        ) ?? selectableFrequencies.value[0],
 );
 
 const applyDefaultForFrequency = (freq: FrequencyOption): void => {
@@ -136,8 +159,12 @@ watch(
     (isOpen) => {
         if (isOpen) {
             const initial =
-                selectableFrequencies.value.find((f) => f.id === selectedFrequencyId.value) ??
-                selectableFrequencies.value.find((f) => f.name.toLowerCase().includes('quinc')) ??
+                selectableFrequencies.value.find(
+                    (f) => f.id === selectedFrequencyId.value,
+                ) ??
+                selectableFrequencies.value.find((f) =>
+                    f.name.toLowerCase().includes('quinc'),
+                ) ??
                 selectableFrequencies.value[0];
             if (initial) {
                 applyDefaultForFrequency(initial);
@@ -148,7 +175,9 @@ watch(
 );
 
 const handleFrequencyChange = (nextId: string): void => {
-    const freq = selectableFrequencies.value.find((f) => f.id === String(nextId));
+    const freq = selectableFrequencies.value.find(
+        (f) => f.id === String(nextId),
+    );
     if (freq) {
         applyDefaultForFrequency(freq);
     }
@@ -191,7 +220,8 @@ const cycleDurationDays = computed<number>(() => {
     if (!sy || !sm || !sd || !ey || !em || !ed) {
         return selectedFrequencyObj.value?.days ?? 15;
     }
-    const diffMs = new Date(ey, em - 1, ed).getTime() - new Date(sy, sm - 1, sd).getTime();
+    const diffMs =
+        new Date(ey, em - 1, ed).getTime() - new Date(sy, sm - 1, sd).getTime();
 
     return Math.max(1, Math.round(diffMs / 86400000) + 1);
 });
@@ -215,7 +245,8 @@ const handleSave = (): void => {
         title: title.value.trim() || `Nómina ${freqName} ${startDate.value}`,
         type: type.value,
         frequency: freqName,
-        frequencyId: Number.isFinite(numericId) && numericId > 0 ? numericId : null,
+        frequencyId:
+            Number.isFinite(numericId) && numericId > 0 ? numericId : null,
         startDate: startDate.value,
         endDate: endDate.value,
         paymentDate: paymentDate.value || endDate.value,
@@ -261,7 +292,8 @@ const handleSave = (): void => {
                                         Nueva Pre-Nómina
                                     </h3>
                                     <p class="text-xs text-slate-500">
-                                        Configura cualquier periodicidad del catálogo y fechas del ciclo
+                                        Configura cualquier periodicidad del
+                                        catálogo y fechas del ciclo
                                     </p>
                                 </div>
                             </div>
@@ -280,20 +312,24 @@ const handleSave = (): void => {
                             class="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-xs text-slate-700"
                         >
                             <div>
-                                <label class="mb-1 block font-medium text-slate-700">
+                                <label
+                                    class="mb-1 block font-medium text-slate-700"
+                                >
                                     Título / Identificador
                                 </label>
                                 <input
                                     v-model="title"
                                     type="text"
                                     placeholder="Ej. Nómina 2da Quincena Noviembre 2026"
-                                    class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                    class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                 />
                             </div>
 
                             <div class="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Tipo de Pre-Nómina
                                     </label>
                                     <ElSelect v-model="type" class="w-full">
@@ -316,7 +352,9 @@ const handleSave = (): void => {
                                     </ElSelect>
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Periodicidad de Pago
                                     </label>
                                     <ElSelect
@@ -336,7 +374,9 @@ const handleSave = (): void => {
 
                             <div class="grid grid-cols-3 gap-3">
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Fecha Inicio
                                     </label>
                                     <input
@@ -347,7 +387,9 @@ const handleSave = (): void => {
                                     />
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Fecha Fin
                                     </label>
                                     <input
@@ -357,7 +399,9 @@ const handleSave = (): void => {
                                     />
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Fecha de Pago
                                     </label>
                                     <input
@@ -377,47 +421,93 @@ const handleSave = (): void => {
 
                             <div class="grid grid-cols-2 gap-3 pt-2">
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Agrupamiento
                                     </label>
                                     <ElSelect v-model="groupBy" class="w-full">
-                                        <ElOption label="Por Empleado" value="Empleado" />
-                                        <ElOption label="Por Área / Departamento" value="Area" />
+                                        <ElOption
+                                            label="Por Empleado"
+                                            value="Empleado"
+                                        />
+                                        <ElOption
+                                            label="Por Área / Departamento"
+                                            value="Area"
+                                        />
                                         <ElOption label="Todos" value="Todos" />
                                     </ElSelect>
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Ajuste Anual ISR
                                     </label>
                                     <ElSelect
-                                        :model-value="annualTaxAdjustment ? '1' : '0'"
+                                        :model-value="
+                                            annualTaxAdjustment ? '1' : '0'
+                                        "
                                         class="w-full"
-                                        @change="(val: string) => annualTaxAdjustment = val === '1'"
+                                        @change="
+                                            (val: string) =>
+                                                (annualTaxAdjustment =
+                                                    val === '1')
+                                        "
                                     >
-                                        <ElOption label="No aplicar ajuste anual" value="0" />
-                                        <ElOption label="Sí, aplicar ajuste anual" value="1" />
+                                        <ElOption
+                                            label="No aplicar ajuste anual"
+                                            value="0"
+                                        />
+                                        <ElOption
+                                            label="Sí, aplicar ajuste anual"
+                                            value="1"
+                                        />
                                     </ElSelect>
                                 </div>
                             </div>
 
                             <!-- Resumen del periodo a generar -->
-                            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-                                <h4 class="font-semibold text-slate-800 flex items-center gap-1.5 text-xs">
+                            <div
+                                class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4"
+                            >
+                                <h4
+                                    class="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+                                >
                                     <Calendar class="size-3.5 text-[#139b9e]" />
                                     Resumen del ciclo a procesar
                                 </h4>
-                                <div class="flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-2.5 py-0.5 font-semibold text-slate-700">
-                                        {{ selectedFrequencyObj?.name ?? 'Quincenal' }} · {{ cycleDurationDays }} días
+                                <div
+                                    class="flex flex-wrap items-center gap-2 text-[11px]"
+                                >
+                                    <span
+                                        class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-semibold text-slate-700"
+                                    >
+                                        {{
+                                            selectedFrequencyObj?.name ??
+                                            'Quincenal'
+                                        }}
+                                        · {{ cycleDurationDays }} días
                                     </span>
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-cyan-50 border border-cyan-200 px-2.5 py-0.5 font-semibold text-cyan-800">
+                                    <span
+                                        class="inline-flex items-center gap-1 rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 font-semibold text-cyan-800"
+                                    >
                                         <Users class="size-3" />
-                                        {{ selectedFrequencyObj?.employeeCount ?? 0 }} colaborador(es) en esta periodicidad
+                                        {{
+                                            selectedFrequencyObj?.employeeCount ??
+                                            0
+                                        }}
+                                        colaborador(es) en esta periodicidad
                                     </span>
                                 </div>
-                                <p class="text-[11px] text-slate-600 leading-relaxed">
-                                    Se tomarán automáticamente las entradas y salidas del checador en este rango de fechas para calcular días trabajados, retardos, salidas anticipadas, horas extra y retenciones de ley (ISR e IMSS).
+                                <p
+                                    class="text-[11px] leading-relaxed text-slate-600"
+                                >
+                                    Se tomarán automáticamente las entradas y
+                                    salidas del checador en este rango de fechas
+                                    para calcular días trabajados, retardos,
+                                    salidas anticipadas, horas extra y
+                                    retenciones de ley (ISR e IMSS).
                                 </p>
                             </div>
                         </div>
@@ -436,7 +526,7 @@ const handleSave = (): void => {
                             <button
                                 type="button"
                                 :disabled="Boolean(dateRangeError)"
-                                class="inline-flex items-center gap-1.5 rounded-lg bg-[#23c6c8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1eb0b2] focus:outline-none focus:ring-2 focus:ring-[#23c6c8]/40 disabled:opacity-50"
+                                class="inline-flex items-center gap-1.5 rounded-lg bg-[#23c6c8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1eb0b2] focus:ring-2 focus:ring-[#23c6c8]/40 focus:outline-none disabled:opacity-50"
                                 @click="handleSave"
                             >
                                 <CheckCircle2 class="size-3.5" />

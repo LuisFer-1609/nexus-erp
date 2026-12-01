@@ -29,6 +29,8 @@ interface MetaClient
     /** @return array<int, array<string, mixed>> */
     public function insights(string $adAccountId, string $accessToken, string $since, string $until): array;
 
+    public function pageAccessToken(string $pageId, string $userAccessToken): string;
+
     /** @return array<int, array<string, mixed>> */
     public function leadForms(string $pageId, string $accessToken): array;
 
