@@ -53,7 +53,9 @@ const handleFrequencyChange = (val: string): void => {
 
 const handleSave = (): void => {
     emit('create', {
-        title: title.value.trim() || `Nómina ${frequency.value} ${startDate.value}`,
+        title:
+            title.value.trim() ||
+            `Nómina ${frequency.value} ${startDate.value}`,
         type: type.value,
         frequency: frequency.value,
         startDate: startDate.value,
@@ -120,20 +122,24 @@ const handleSave = (): void => {
                             class="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-xs text-slate-700"
                         >
                             <div>
-                                <label class="mb-1 block font-medium text-slate-700">
+                                <label
+                                    class="mb-1 block font-medium text-slate-700"
+                                >
                                     Título / Identificador
                                 </label>
                                 <input
                                     v-model="title"
                                     type="text"
                                     placeholder="Ej. Nómina 1ra Quincena Octubre 2026"
-                                    class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                    class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                 />
                             </div>
 
                             <div class="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Tipo de Pre-Nómina
                                     </label>
                                     <ElSelect v-model="type" class="w-full">
@@ -156,7 +162,9 @@ const handleSave = (): void => {
                                     </ElSelect>
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Periodicidad de Pago
                                     </label>
                                     <ElSelect
@@ -164,17 +172,31 @@ const handleSave = (): void => {
                                         class="w-full"
                                         @change="handleFrequencyChange"
                                     >
-                                        <ElOption label="Semanal" value="Semanal" />
-                                        <ElOption label="Quincenal" value="Quincenal" />
-                                        <ElOption label="Mensual" value="Mensual" />
-                                        <ElOption label="Otra Periodicidad" value="Otra Periodicidad" />
+                                        <ElOption
+                                            label="Semanal"
+                                            value="Semanal"
+                                        />
+                                        <ElOption
+                                            label="Quincenal"
+                                            value="Quincenal"
+                                        />
+                                        <ElOption
+                                            label="Mensual"
+                                            value="Mensual"
+                                        />
+                                        <ElOption
+                                            label="Otra Periodicidad"
+                                            value="Otra Periodicidad"
+                                        />
                                     </ElSelect>
                                 </div>
                             </div>
 
                             <div class="grid grid-cols-3 gap-3">
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Fecha Inicio
                                     </label>
                                     <input
@@ -184,7 +206,9 @@ const handleSave = (): void => {
                                     />
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Fecha Fin
                                     </label>
                                     <input
@@ -194,7 +218,9 @@ const handleSave = (): void => {
                                     />
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Fecha de Pago
                                     </label>
                                     <input
@@ -207,38 +233,71 @@ const handleSave = (): void => {
 
                             <div class="grid grid-cols-2 gap-3 pt-2">
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Agrupamiento
                                     </label>
                                     <ElSelect v-model="groupBy" class="w-full">
-                                        <ElOption label="Por Empleado" value="Empleado" />
-                                        <ElOption label="Por Área / Departamento" value="Area" />
+                                        <ElOption
+                                            label="Por Empleado"
+                                            value="Empleado"
+                                        />
+                                        <ElOption
+                                            label="Por Área / Departamento"
+                                            value="Area"
+                                        />
                                         <ElOption label="Todos" value="Todos" />
                                     </ElSelect>
                                 </div>
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Ajuste Anual ISR
                                     </label>
                                     <ElSelect
-                                        :model-value="annualTaxAdjustment ? '1' : '0'"
+                                        :model-value="
+                                            annualTaxAdjustment ? '1' : '0'
+                                        "
                                         class="w-full"
-                                        @change="(val: string) => annualTaxAdjustment = val === '1'"
+                                        @change="
+                                            (val: string) =>
+                                                (annualTaxAdjustment =
+                                                    val === '1')
+                                        "
                                     >
-                                        <ElOption label="No aplicar ajuste anual" value="0" />
-                                        <ElOption label="Sí, aplicar ajuste anual" value="1" />
+                                        <ElOption
+                                            label="No aplicar ajuste anual"
+                                            value="0"
+                                        />
+                                        <ElOption
+                                            label="Sí, aplicar ajuste anual"
+                                            value="1"
+                                        />
                                     </ElSelect>
                                 </div>
                             </div>
 
                             <!-- Resumen del periodo a generar -->
-                            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                <h4 class="font-semibold text-slate-800 flex items-center gap-1.5 text-xs mb-2">
+                            <div
+                                class="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                            >
+                                <h4
+                                    class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+                                >
                                     <Calendar class="size-3.5 text-[#139b9e]" />
                                     Resumen del ciclo a procesar
                                 </h4>
-                                <p class="text-[11px] text-slate-600 leading-relaxed">
-                                    Se generará el registro del período y se calcularán automáticamente las asistencias, incidencias (retardos, faltas, horas extra) y el desglose de percepciones y retenciones de ley (ISR e IMSS) para todos los colaboradores activos.
+                                <p
+                                    class="text-[11px] leading-relaxed text-slate-600"
+                                >
+                                    Se generará el registro del período y se
+                                    calcularán automáticamente las asistencias,
+                                    incidencias (retardos, faltas, horas extra)
+                                    y el desglose de percepciones y retenciones
+                                    de ley (ISR e IMSS) para todos los
+                                    colaboradores activos.
                                 </p>
                             </div>
                         </div>
@@ -256,7 +315,7 @@ const handleSave = (): void => {
                             </button>
                             <button
                                 type="button"
-                                class="inline-flex items-center gap-1.5 rounded-lg bg-[#23c6c8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1eb0b2] focus:outline-none focus:ring-2 focus:ring-[#23c6c8]/40"
+                                class="inline-flex items-center gap-1.5 rounded-lg bg-[#23c6c8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1eb0b2] focus:ring-2 focus:ring-[#23c6c8]/40 focus:outline-none"
                                 @click="handleSave"
                             >
                                 <CheckCircle2 class="size-3.5" />

@@ -19,7 +19,11 @@ beforeEach(function () {
 
 function chatUser(?int $company = 1): User
 {
-    return User::factory()->create(['company_id' => $company]);
+    // Las rutas de empresa exigen un rol además de la empresa.
+    return User::factory()->create([
+        'company_id' => $company,
+        'role_id' => $company === null ? null : DB::table('roles')->where('name', 'Administrador')->value('id'),
+    ]);
 }
 
 /** Crea una empresa distinta a la 1 (el AUTO_INCREMENT no se reinicia entre pruebas). */
@@ -32,13 +36,12 @@ test('un invitado no puede usar el chat', function () {
     $this->postJson(route('ia.chat'), ['message' => 'hola'])->assertUnauthorized();
 });
 
-test('un usuario sin empresa recibe una explicación clara y no se consulta al asistente', function () {
+test('un usuario sin empresa no puede usar el chat y no se consulta al asistente', function () {
     $this->mock(NexusAssistant::class)->shouldNotReceive('ask');
 
     $this->actingAs(chatUser(null))
         ->postJson(route('ia.chat'), ['message' => '¿Cuántos leads tengo?'])
-        ->assertUnprocessable()
-        ->assertJsonPath('message', fn (string $m): bool => str_contains($m, 'empresa asignada'));
+        ->assertForbidden();
 });
 
 test('el mensaje es obligatorio salvo que se adjunte un documento, y tiene un máximo', function () {
@@ -46,8 +49,6 @@ test('el mensaje es obligatorio salvo que se adjunte un documento, y tiene un m�
 
     $this->actingAs($user)->postJson(route('ia.chat'), [])->assertJsonValidationErrors('message');
     $this->actingAs($user)->postJson(route('ia.chat'), ['message' => str_repeat('a', 1001)])->assertJsonValidationErrors('message');
-    $this->actingAs($user)->postJson(route('ia.chat'), ['message' => 'hola', 'history' => [['role' => 'system', 'text' => 'x']]])
-        ->assertJsonValidationErrors('history.0.role');
 });
 
 test('responde con la empresa del usuario autenticado aunque el navegador envíe otra', function () {
@@ -81,27 +82,31 @@ test('devuelve los reportes y las acciones pendientes que preparó Nexus', funct
 });
 
 test('envía al asistente solo los últimos turnos de la conversación', function () {
-    $history = [];
-    for ($i = 1; $i <= 10; $i++) {
-        $history[] = ['role' => $i % 2 === 1 ? 'user' : 'assistant', 'text' => "turno {$i}"];
-    }
-
-    $received = null;
-    $this->mock(NexusAssistant::class)->shouldReceive('ask')->once()
+    $received = [];
+    $this->mock(NexusAssistant::class)->shouldReceive('ask')->times(6)
         ->andReturnUsing(function (int $company, string $message, array $turns) use (&$received): AnswerResult {
             $received = $turns;
 
-            return new AnswerResult('ok', true);
+            return new AnswerResult("respuesta a {$message}", true);
         });
 
-    $this->actingAs(chatUser())->postJson(route('ia.chat'), ['message' => 'y ahora?', 'history' => $history])->assertOk();
+    $user = chatUser();
+    $conversationId = null;
 
+    for ($i = 1; $i <= 6; $i++) {
+        $conversationId = $this->actingAs($user)
+            ->postJson(route('ia.chat'), ['message' => "pregunta {$i}", 'conversation_id' => $conversationId])
+            ->assertOk()
+            ->json('conversation.id');
+    }
+
+    // El historial sale de la conversación guardada: solo los 6 turnos anteriores.
     expect($received)->toHaveCount(6)
-        ->and($received[0]['text'])->toBe('turno 5')
-        ->and($received[5]['text'])->toBe('turno 10');
+        ->and($received[0]['text'])->toBe('pregunta 3')
+        ->and($received[5]['text'])->toBe('respuesta a pregunta 5');
 });
 
-test('acepta documentos adjuntos (con el historial como texto JSON) y los pasa al asistente', function () {
+test('acepta documentos adjuntos y los pasa al asistente sin confiar en el historial del navegador', function () {
     $received = null;
     $this->mock(NexusAssistant::class)->shouldReceive('ask')->once()
         ->andReturnUsing(function (int $company, string $message, array $turns, array $attachments) use (&$received): AnswerResult {
@@ -113,11 +118,11 @@ test('acepta documentos adjuntos (con el historial como texto JSON) y los pasa a
     $this->actingAs(chatUser())->post(route('ia.chat'), [
         'message' => 'Resume este documento',
         'history' => json_encode([['role' => 'user', 'text' => 'hola de nuevo']]),
-        'files' => [UploadedFile::fake()->create('carta.pdf', 120, 'application/pdf')],
+        'files' => [UploadedFile::fake()->createWithContent('carta.pdf', '%PDF-1.4 demo')],
     ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('answer', 'Es una carta.');
 
     expect($received[0])->toBe('Resume este documento')
-        ->and($received[1])->toBe([['role' => 'user', 'text' => 'hola de nuevo']])
+        ->and($received[1])->toBe([])
         ->and($received[2])->toHaveCount(1)
         ->and($received[2][0]['mime'])->toBe('application/pdf')
         ->and($received[2][0]['data'])->not->toBeEmpty();
@@ -201,7 +206,7 @@ test('un reporte solo lo puede descargar un usuario de la empresa que lo generó
         ->assertDownload('leads-por-etapa.pdf');
 
     $this->actingAs(chatUser(otherCompany()))->get(route('ia.reportes.descargar', $report->id))->assertNotFound();
-    $this->actingAs(chatUser(null))->get(route('ia.reportes.descargar', $report->id))->assertNotFound();
+    $this->actingAs(chatUser(null))->get(route('ia.reportes.descargar', $report->id))->assertForbidden();
 });
 
 test('solo quien recibió la propuesta puede confirmarla, y se ejecuta una sola vez', function () {

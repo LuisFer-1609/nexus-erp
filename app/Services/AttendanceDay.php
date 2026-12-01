@@ -43,7 +43,7 @@ class AttendanceDay
             ?? $results->keys()->last();
 
         foreach ($records as $i => $record) {
-            $result = $results[$i];
+            $result = $this->calculator->calculate($schedule, $record->check_in, $record->check_out);
             if ($i !== $first) {
                 $result['late_minutes'] = 0;
             }

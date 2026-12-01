@@ -50,17 +50,26 @@ function handler({ answer, error, buffer } = {}) {
 }
 
 const texts = (socket) =>
-    socket.sent.filter((s) => s.content.text !== undefined).map((s) => s.content.text);
+    socket.sent
+        .filter((s) => s.content.text !== undefined)
+        .map((s) => s.content.text);
 const reactions = (socket) =>
     socket.sent.filter((s) => s.content.react).map((s) => s.content.react.text);
 
-describe('manejo de mensajes del chat «Mensaje para mí»', () => {
-    it('pasa el texto a Nexus como el usuario y responde en el mismo chat', async () => {
-        const { handle, calls } = handler({ answer: { reply: 'Tienes *12 leads*.', documents: [] } });
+void describe('manejo de mensajes del chat «Mensaje para mí»', () => {
+    void it('pasa el texto a Nexus como el usuario y responde en el mismo chat', async () => {
+        const { handle, calls } = handler({
+            answer: { reply: 'Tienes *12 leads*.', documents: [] },
+        });
         const socket = fakeSocket();
         const s = session();
 
-        await handle('7', s, socket, incoming({ conversation: '¿Cuántos leads tengo?' }));
+        await handle(
+            '7',
+            s,
+            socket,
+            incoming({ conversation: '¿Cuántos leads tengo?' }),
+        );
 
         assert.deepEqual(calls.app, [
             {
@@ -86,17 +95,28 @@ describe('manejo de mensajes del chat «Mensaje para mí»', () => {
         assert.ok(socket.sent.every((_, i) => s.sent.has(`NEXUS-${i + 1}`)));
     });
 
-    it('manda los reportes PDF como documento', async () => {
+    void it('manda los reportes PDF como documento', async () => {
         const pdf = Buffer.from('%PDF-1.7');
         const { handle } = handler({
             answer: {
                 reply: 'Aquí está tu reporte.',
-                documents: [{ name: 'Retardos.pdf', mime: 'application/pdf', data: pdf.toString('base64') }],
+                documents: [
+                    {
+                        name: 'Retardos.pdf',
+                        mime: 'application/pdf',
+                        data: pdf.toString('base64'),
+                    },
+                ],
             },
         });
         const socket = fakeSocket();
 
-        await handle('7', session(), socket, incoming({ conversation: 'reporte' }));
+        await handle(
+            '7',
+            session(),
+            socket,
+            incoming({ conversation: 'reporte' }),
+        );
 
         const doc = socket.sent.find((m) => m.content.document);
         assert.ok(doc);
@@ -105,24 +125,35 @@ describe('manejo de mensajes del chat «Mensaje para mí»', () => {
         assert.deepEqual(doc.content.document, pdf);
     });
 
-    it('descarga la nota de voz y la manda como audio', async () => {
+    void it('descarga la nota de voz y la manda como audio', async () => {
         const { handle, calls } = handler({ buffer: Buffer.from('OggS-voz') });
 
         await handle(
             '7',
             session(),
             fakeSocket(),
-            incoming({ audioMessage: { mimetype: 'audio/ogg; codecs=opus', ptt: true, fileLength: 8 } }),
+            incoming({
+                audioMessage: {
+                    mimetype: 'audio/ogg; codecs=opus',
+                    ptt: true,
+                    fileLength: 8,
+                },
+            }),
         );
 
         assert.equal(calls.download, 1);
         assert.deepEqual(calls.app[0].body.attachments, [
-            { kind: 'audio', mime: 'audio/ogg', name: 'nota-de-voz.ogg', data: Buffer.from('OggS-voz').toString('base64') },
+            {
+                kind: 'audio',
+                mime: 'audio/ogg',
+                name: 'nota-de-voz.ogg',
+                data: Buffer.from('OggS-voz').toString('base64'),
+            },
         ]);
         assert.equal(calls.app[0].body.text, '');
     });
 
-    it('no descarga archivos de más de 10 MB y lo avisa', async () => {
+    void it('no descarga archivos de más de 10 MB y lo avisa', async () => {
         const { handle, calls } = handler();
         const socket = fakeSocket();
 
@@ -130,7 +161,13 @@ describe('manejo de mensajes del chat «Mensaje para mí»', () => {
             '7',
             session(),
             socket,
-            incoming({ documentMessage: { mimetype: 'application/pdf', fileName: 'enorme.pdf', fileLength: 11 * 1024 * 1024 } }),
+            incoming({
+                documentMessage: {
+                    mimetype: 'application/pdf',
+                    fileName: 'enorme.pdf',
+                    fileLength: 11 * 1024 * 1024,
+                },
+            }),
         );
 
         assert.equal(calls.download, 0);
@@ -139,40 +176,64 @@ describe('manejo de mensajes del chat «Mensaje para mí»', () => {
         assert.deepEqual(reactions(socket), ['⏳', '']);
     });
 
-    it('avisa cuando el archivo no se puede leer, sin llamar a Nexus', async () => {
+    void it('avisa cuando el archivo no se puede leer, sin llamar a Nexus', async () => {
         const { handle, calls } = handler();
         const socket = fakeSocket();
 
-        await handle('7', session(), socket, incoming({ videoMessage: { mimetype: 'video/mp4' } }));
+        await handle(
+            '7',
+            session(),
+            socket,
+            incoming({ videoMessage: { mimetype: 'video/mp4' } }),
+        );
 
         assert.equal(calls.app.length, 0);
         assert.deepEqual(texts(socket), [TEXTS.unsupported]);
         assert.deepEqual(reactions(socket), []);
     });
 
-    it('ignora mensajes sin texto ni archivo (reacciones, avisos del sistema)', async () => {
+    void it('ignora mensajes sin texto ni archivo (reacciones, avisos del sistema)', async () => {
         const { handle, calls } = handler();
         const socket = fakeSocket();
 
-        await handle('7', session(), socket, incoming({ reactionMessage: { text: '👍' } }));
+        await handle(
+            '7',
+            session(),
+            socket,
+            incoming({ reactionMessage: { text: '👍' } }),
+        );
 
         assert.equal(calls.app.length, 0);
         assert.equal(socket.sent.length, 0);
     });
 
-    it('una respuesta vacía (mensaje repetido) no envía nada', async () => {
+    void it('una respuesta vacía (mensaje repetido) no envía nada', async () => {
         const { handle } = handler({ answer: { reply: '', documents: [] } });
         const socket = fakeSocket();
 
-        await handle('7', session(), socket, incoming({ conversation: 'hola' }));
+        await handle(
+            '7',
+            session(),
+            socket,
+            incoming({ conversation: 'hola' }),
+        );
 
         assert.deepEqual(texts(socket), []);
     });
 
-    it('si Nexus falla, responde con un aviso claro según el motivo', async () => {
+    void it('si Nexus falla, responde con un aviso claro según el motivo', async () => {
         const cases = [
-            [Object.assign(new Error('HTTP 429'), { status: 429, data: {} }), TEXTS.tooFast],
-            [Object.assign(new Error('HTTP 422'), { status: 422, data: { reply: 'No pude leer el archivo.' } }), 'No pude leer el archivo.'],
+            [
+                Object.assign(new Error('HTTP 429'), { status: 429, data: {} }),
+                TEXTS.tooFast,
+            ],
+            [
+                Object.assign(new Error('HTTP 422'), {
+                    status: 422,
+                    data: { reply: 'No pude leer el archivo.' },
+                }),
+                'No pude leer el archivo.',
+            ],
             [new Error('fetch failed'), TEXTS.unavailable],
         ];
 
@@ -180,7 +241,12 @@ describe('manejo de mensajes del chat «Mensaje para mí»', () => {
             const { handle } = handler({ error });
             const socket = fakeSocket();
 
-            await handle('7', session(), socket, incoming({ conversation: 'hola' }));
+            await handle(
+                '7',
+                session(),
+                socket,
+                incoming({ conversation: 'hola' }),
+            );
 
             assert.deepEqual(texts(socket), [expected]);
             assert.deepEqual(reactions(socket), ['⏳', '']);
@@ -188,15 +254,24 @@ describe('manejo de mensajes del chat «Mensaje para mí»', () => {
     });
 });
 
-describe('respuestas fuera del chat personal', () => {
+void describe('respuestas fuera del chat personal', () => {
     const GROUP = '120363000000000@g.us';
     const groupMessage = (message) => ({
-        key: { id: 'G-1', fromMe: false, remoteJid: GROUP, participant: '5215550000000@s.whatsapp.net' },
+        key: {
+            id: 'G-1',
+            fromMe: false,
+            remoteJid: GROUP,
+            participant: '5215550000000@s.whatsapp.net',
+        },
         message,
     });
     const ctx = (extra = {}) => ({
         chat: { type: 'group', id: GROUP, name: 'Ventas' },
-        sender: { name: 'Luis', is_owner: false, ids: ['5215550000000@s.whatsapp.net'] },
+        sender: {
+            name: 'Luis',
+            is_owner: false,
+            ids: ['5215550000000@s.whatsapp.net'],
+        },
         owner: { name: 'Ángel Castañeda' },
         mentions: [],
         text: '¿qué dice la factura?',
@@ -204,10 +279,18 @@ describe('respuestas fuera del chat personal', () => {
         ...extra,
     });
 
-    it('responde como una persona (sin firma visible), cita el mensaje y manda el contexto del chat', async () => {
-        const { handle, calls } = handler({ answer: { reply: 'Dice 1,200 pesos.', documents: [], settings: { invocation_enabled: true } } });
+    void it('responde como una persona (sin firma visible), cita el mensaje y manda el contexto del chat', async () => {
+        const { handle, calls } = handler({
+            answer: {
+                reply: 'Dice 1,200 pesos.',
+                documents: [],
+                settings: { invocation_enabled: true },
+            },
+        });
         const socket = fakeSocket();
-        const message = groupMessage({ conversation: 'Nexus, ¿qué dice la factura?' });
+        const message = groupMessage({
+            conversation: 'Nexus, ¿qué dice la factura?',
+        });
         const s = { ...session(), settings: { invocation: true } };
 
         await handle('7', s, socket, message, ctx());
@@ -217,7 +300,11 @@ describe('respuestas fuera del chat personal', () => {
         assert.equal(reply.content.text, '\u2063Dice 1,200 pesos.');
         assert.ok(!reply.content.text.includes('🤖'));
         assert.equal(reply.options.quoted, message);
-        assert.deepEqual(calls.app[0].body.chat, { type: 'group', id: GROUP, name: 'Ventas' });
+        assert.deepEqual(calls.app[0].body.chat, {
+            type: 'group',
+            id: GROUP,
+            name: 'Ventas',
+        });
         assert.deepEqual(calls.app[0].body.sender, {
             name: 'Luis',
             is_owner: false,
@@ -227,9 +314,15 @@ describe('respuestas fuera del chat personal', () => {
         assert.equal(calls.app[0].body.quoted, null);
     });
 
-    it('descarga la foto o el documento del mensaje citado', async () => {
+    void it('descarga la foto o el documento del mensaje citado', async () => {
         const { handle, calls } = handler({ buffer: Buffer.from('JPEG') });
-        const quotedImage = { imageMessage: { mimetype: 'image/jpeg', caption: 'factura', fileLength: 4 } };
+        const quotedImage = {
+            imageMessage: {
+                mimetype: 'image/jpeg',
+                caption: 'factura',
+                fileLength: 4,
+            },
+        };
         let downloaded = null;
         const handleWithSpy = createMessageHandler({
             callApp: async (path, body) => {
@@ -249,38 +342,66 @@ describe('respuestas fuera del chat personal', () => {
             session(),
             fakeSocket(),
             groupMessage({ conversation: 'Nexus, ¿qué dice?' }),
-            ctx({ quoted: { id: 'Q1', participant: 'x@s.whatsapp.net', message: quotedImage, text: 'factura', fromNexus: false } }),
+            ctx({
+                quoted: {
+                    id: 'Q1',
+                    participant: 'x@s.whatsapp.net',
+                    message: quotedImage,
+                    text: 'factura',
+                    fromNexus: false,
+                },
+            }),
         );
 
         assert.equal(downloaded.key.id, 'Q1');
         assert.equal(downloaded.key.participant, 'x@s.whatsapp.net');
         assert.deepEqual(downloaded.message, quotedImage);
         assert.equal(calls.app[0].body.attachments[0].mime, 'image/jpeg');
-        assert.deepEqual(calls.app[0].body.quoted, { text: 'factura', from_nexus: false });
+        assert.deepEqual(calls.app[0].body.quoted, {
+            text: 'factura',
+            from_nexus: false,
+        });
         void handle;
     });
 
-    it('«Nexus» a secas fuera del chat personal también llega a Nexus (para saludar)', async () => {
-        const { handle, calls } = handler({ answer: { reply: 'Hola 👋', documents: [] } });
+    void it('«Nexus» a secas fuera del chat personal también llega a Nexus (para saludar)', async () => {
+        const { handle, calls } = handler({
+            answer: { reply: 'Hola 👋', documents: [] },
+        });
 
-        await handle('7', session(), fakeSocket(), groupMessage({ conversation: 'Nexus' }), ctx({ text: '' }));
+        await handle(
+            '7',
+            session(),
+            fakeSocket(),
+            groupMessage({ conversation: 'Nexus' }),
+            ctx({ text: '' }),
+        );
 
         assert.equal(calls.app.length, 1);
         assert.equal(calls.app[0].body.text, '');
     });
 
-    it('actualiza el ajuste de la sesión con lo que responde Nexus', async () => {
-        const { handle } = handler({ answer: { reply: 'Desactivado', documents: [], settings: { invocation_enabled: false } } });
+    void it('actualiza el ajuste de la sesión con lo que responde Nexus', async () => {
+        const { handle } = handler({
+            answer: {
+                reply: 'Desactivado',
+                documents: [],
+                settings: { invocation_enabled: false },
+            },
+        });
         const s = { ...session(), settings: { invocation: true } };
 
-        await handle('7', s, fakeSocket(), { key: { id: 'S1', fromMe: true, remoteJid: CHAT }, message: { conversation: 'desactivar chats' } });
+        await handle('7', s, fakeSocket(), {
+            key: { id: 'S1', fromMe: true, remoteJid: CHAT },
+            message: { conversation: 'desactivar chats' },
+        });
 
         assert.equal(s.settings.invocation, false);
     });
 });
 
-describe('reenvío de mensajes que otro teléfono no pudo descifrar', () => {
-    it('guarda el contenido de lo que envía Nexus para poder reenviarlo', async () => {
+void describe('reenvío de mensajes que otro teléfono no pudo descifrar', () => {
+    void it('guarda el contenido de lo que envía Nexus para poder reenviarlo', async () => {
         const { handle } = handler({ answer: { reply: 'ok', documents: [] } });
         const s = session();
         let n = 0;
@@ -289,8 +410,14 @@ describe('reenvío de mensajes que otro teléfono no pudo descifrar', () => {
                 n++;
 
                 return content.text !== undefined
-                    ? { key: { id: 'RESPUESTA' }, message: { conversation: content.text } }
-                    : { key: { id: `REACCION-${n}` }, message: { reactionMessage: content.react } };
+                    ? {
+                          key: { id: 'RESPUESTA' },
+                          message: { conversation: content.text },
+                      }
+                    : {
+                          key: { id: `REACCION-${n}` },
+                          message: { reactionMessage: content.react },
+                      };
             },
         };
 

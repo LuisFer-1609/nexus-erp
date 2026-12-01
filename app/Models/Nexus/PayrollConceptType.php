@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class PayrollConceptType extends Model
 {
     use SoftDeletes;
+
     /** Nombre de la tabla. */
     public const TABLE = 'payroll_concept_types';
 

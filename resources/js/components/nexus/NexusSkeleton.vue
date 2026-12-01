@@ -24,7 +24,9 @@ const roundedClasses = {
     <div
         aria-hidden="true"
         :class="[
-            shimmer ? 'nexus-skeleton-shimmer' : 'animate-pulse bg-slate-200/80',
+            shimmer
+                ? 'nexus-skeleton-shimmer'
+                : 'animate-pulse bg-slate-200/80',
             roundedClasses[props.rounded],
             props.className,
         ]"
