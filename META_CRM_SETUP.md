@@ -24,4 +24,4 @@ El administrador global no conecta Meta ni puede consultar sus datos. Cada admin
 - Los leads de los formularios de las páginas vinculadas se insertan siempre en `leads`, con empresa, página, formulario y los identificadores de anuncio/campaña cuando Meta los devuelve. Una nueva importación no sobrescribe la prioridad, etapa ni otras ediciones del CRM. Los mensajes de WhatsApp y Messenger no forman parte de este importador.
 - `php artisan meta:sync-leads` importa los leads en cualquier momento. La tarea está programada cada 15 minutos; en el servidor debe ejecutarse `php artisan schedule:run` cada minuto (o `php artisan schedule:work` en desarrollo). También hay un botón **Importar leads ahora** para el administrador de la empresa.
 
-La funcionalidad de etiquetas y comentarios sobre leads aún no se ha implementado; la persistencia y la referencia al usuario ERP preparan esa siguiente etapa.
+En **CRM → Leads**, usa **Nuevo lead** para registrar contactos de WhatsApp o Messenger y **Ver ficha** para consultar su actividad, añadir etiquetas y guardar comentarios internos.
