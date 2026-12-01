@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { UserPlus, X } from '@lucide/vue';
+import { Sparkles, UserPlus, X } from '@lucide/vue';
 import { computed, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
 import NexusViewTransition from '@/components/nexus/NexusViewTransition.vue';
@@ -165,6 +165,70 @@ const handleAreaChange = (): void => {
     ) {
         form.position_id = availablePositions.value[0]?.id ?? '';
     }
+};
+
+const pickRandom = <T,>(items: readonly T[]): T =>
+    items[Math.floor(Math.random() * items.length)];
+
+const randomDigits = (length: number): string =>
+    Array.from({ length }, () => Math.floor(Math.random() * 10)).join('');
+
+const randomLetters = (
+    length: number,
+    alphabet = 'BCDFGHJKLMNPQRSTVWXYZ',
+): string => Array.from({ length }, () => pickRandom([...alphabet])).join('');
+
+const fillDummyData = (): void => {
+    const sexo = pickRandom(['Femenino', 'Masculino'] as const);
+    const nombres =
+        sexo === 'Femenino'
+            ? ['María', 'Ana', 'Lucía', 'Fernanda', 'Sofía']
+            : ['Juan', 'Carlos', 'Luis', 'Miguel', 'Jorge'];
+    const apellidos = [
+        'García',
+        'Hernández',
+        'López',
+        'Martínez',
+        'Ramírez',
+        'Torres',
+        'Flores',
+    ];
+    const nombre = pickRandom(nombres);
+    const apPaterno = pickRandom(apellidos);
+    const apMaterno = pickRandom(apellidos);
+    const nacimiento = new Date(
+        1985 + Math.floor(Math.random() * 15),
+        Math.floor(Math.random() * 12),
+        1 + Math.floor(Math.random() * 28),
+    );
+    const yy = String(nacimiento.getFullYear()).slice(2);
+    const mm = String(nacimiento.getMonth() + 1).padStart(2, '0');
+    const dd = String(nacimiento.getDate()).padStart(2, '0');
+
+    form.first_name = nombre;
+    form.last_name = `${apPaterno} ${apMaterno}`;
+    form.phone = `871${randomDigits(7)}`;
+    form.sex = sexo;
+    form.curp =
+        `${apPaterno[0]}${randomLetters(1, 'AEIOU')}${apMaterno[0]}${nombre[0]}${yy}${mm}${dd}${sexo === 'Femenino' ? 'M' : 'H'}NL${randomLetters(3)}${randomDigits(2)}`.toUpperCase();
+    form.ssn = randomDigits(11);
+    form.hire_date = new Date().toISOString().slice(0, 10);
+
+    const area = props.catalogs.areas.length
+        ? pickRandom(props.catalogs.areas)
+        : undefined;
+    const positionsOfArea = props.catalogs.positions.filter(
+        (p) => p.area_id === area?.id,
+    );
+    const positionPool = positionsOfArea.length
+        ? positionsOfArea
+        : props.catalogs.positions;
+
+    form.area_id = area?.id ?? '';
+    form.position_id = positionPool.length ? pickRandom(positionPool).id : '';
+    form.payroll_frequency_id = props.catalogs.frequencies.length
+        ? pickRandom(props.catalogs.frequencies).id
+        : '';
 };
 
 const submit = (): void => {
@@ -591,28 +655,40 @@ const submit = (): void => {
                             </div>
 
                             <div
-                                class="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4"
+                                class="flex items-center justify-between gap-2 border-t border-slate-100 px-6 py-4"
                             >
                                 <button
+                                    v-if="!employee"
                                     type="button"
-                                    class="h-10 rounded-lg px-4 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                                    @click="emit('close')"
+                                    class="inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-[#139b9e] hover:bg-cyan-50"
+                                    @click="fillDummyData"
                                 >
-                                    Cancelar
+                                    <Sparkles class="size-3.5" />
+                                    Datos de prueba
                                 </button>
-                                <button
-                                    type="submit"
-                                    :disabled="form.processing"
-                                    class="h-10 rounded-lg bg-[#23c6c8] px-4 text-xs font-semibold text-white transition hover:bg-[#1bb2b4] disabled:opacity-50"
-                                >
-                                    {{
-                                        form.processing
-                                            ? 'Guardando...'
-                                            : employee
-                                              ? 'Guardar cambios'
-                                              : 'Registrar empleado'
-                                    }}
-                                </button>
+                                <span v-else />
+                                <div class="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        class="h-10 rounded-lg px-4 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                                        @click="emit('close')"
+                                    >
+                                        Cancelar
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        :disabled="form.processing"
+                                        class="h-10 rounded-lg bg-[#23c6c8] px-4 text-xs font-semibold text-white transition hover:bg-[#1bb2b4] disabled:opacity-50"
+                                    >
+                                        {{
+                                            form.processing
+                                                ? 'Guardando...'
+                                                : employee
+                                                  ? 'Guardar cambios'
+                                                  : 'Registrar empleado'
+                                        }}
+                                    </button>
+                                </div>
                             </div>
                         </form>
                     </aside>
