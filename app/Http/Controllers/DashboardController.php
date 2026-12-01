@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\TimeCheck;
 use App\Models\User;
 use App\Services\TimeCheckAttendanceSync;
 use App\Support\ActiveCompany;
@@ -24,13 +23,8 @@ class DashboardController extends Controller
         $start = $end->copy()->subDays(29);
         $period = ['since' => $start->toDateString(), 'until' => $end->toDateString()];
 
-        $lastCheck = $user instanceof User
-            ? TimeCheck::query()
-                ->where('user_id', $user->id)
-                ->orderByDesc('checked_at')
-                ->orderByDesc('id')
-                ->first()
-            : null;
+        $sync = app(TimeCheckAttendanceSync::class);
+        $lastCheck = $user instanceof User ? $sync->latestCheckFor($user) : null;
 
         return Inertia::render('Dashboard', [
             'canViewCrm' => $canViewCrm,
@@ -39,8 +33,8 @@ class DashboardController extends Controller
             'savedCampaigns' => $canViewCrm ? $this->savedCampaigns($companyId, $period['since'], $period['until']) : [],
             'leadStats' => $canViewCrm ? $this->leadStats($companyId, $start, $end->copy()->addDay()) : null,
             'timeCheckShortcut' => [
-                'nextIsEntry' => $lastCheck === null ? true : ! $lastCheck->is_entry,
-                'linked' => $user instanceof User && app(TimeCheckAttendanceSync::class)->resolveEmployee($user) !== null,
+                'nextIsEntry' => $sync->nextIsEntry($lastCheck),
+                'linked' => $user instanceof User && $sync->resolveEmployee($user) !== null,
                 'lastCheck' => $lastCheck !== null ? ChecadasController::serialize($lastCheck) : null,
             ],
         ]);

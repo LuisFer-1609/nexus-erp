@@ -14,7 +14,8 @@ import {
     UserCheck,
     X,
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
 import NexusBadge from '@/components/nexus/NexusBadge.vue';
 import NexusEmptyState from '@/components/nexus/NexusEmptyState.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
@@ -31,6 +32,8 @@ type AttendanceMeta = {
     status: string;
     status_label: string;
     late_minutes: number;
+    early_leave_minutes?: number;
+    worked_seconds?: number;
     overtime_hours: number;
     expected_check_in: string | null;
     expected_check_out: string | null;
@@ -119,6 +122,16 @@ const linkChoices = reactive<Record<number, number | ''>>(
             account.employee_id ?? '',
         ]),
     ),
+);
+
+watch(
+    () => props.accounts,
+    (nextAccounts) => {
+        nextAccounts.forEach((account) => {
+            linkChoices[account.id] = account.employee_id ?? '';
+        });
+    },
+    { deep: true },
 );
 const geoError = ref('');
 const geo = ref<GeoState | null>(null);
@@ -264,6 +277,13 @@ const saveLink = (account: Account): void => {
         },
         {
             preserveScroll: true,
+            onError: (errors) => {
+                toast.error(
+                    errors.employee_id ||
+                        errors.user_id ||
+                        'No se pudo actualizar el vínculo del empleado.',
+                );
+            },
             onFinish: () => {
                 linking.value = null;
             },
@@ -800,6 +820,15 @@ onBeforeUnmount(() => {
                                         "
                                         :label="`+${row.attendance.overtime_hours} h extra`"
                                         tone="cyan"
+                                    />
+                                    <NexusBadge
+                                        v-else-if="
+                                            !row.is_entry &&
+                                            (row.attendance
+                                                .early_leave_minutes ?? 0) > 0
+                                        "
+                                        :label="`Salida anticipada -${row.attendance.early_leave_minutes} min`"
+                                        tone="amber"
                                     />
                                     <NexusBadge
                                         v-else

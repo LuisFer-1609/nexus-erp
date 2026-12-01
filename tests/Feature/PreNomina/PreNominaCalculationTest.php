@@ -243,3 +243,39 @@ test('ignora registros fuera de horario, respeta faltas justificadas y protege p
         ->and(PayrollPeriod::query()->find($period['periodId']))->toBeNull()
         ->and(Payroll::query()->where(Payroll::PAYROLL_PERIOD_ID, $period['periodId'])->count())->toBe(0);
 })->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
+
+test('usa el salario diario guardado en cada empleado al calcular la pre-nómina', function () {
+    $semId = (int) PayrollFrequency::query()->where(PayrollFrequency::CODE, 'semanal')->value(PayrollFrequency::ID);
+    [, $employee] = empleadoConFrecuencia('Mateo Sueldo', $semId);
+    $employee->update([
+        Employee::DAILY_SALARY => 900.0,
+        Employee::OVERTIME_RATE => 225.0,
+    ]);
+
+    Attendance::query()->create([
+        'employee_id' => $employee->id,
+        'attendance_date' => '2026-12-07',
+        'check_in' => '09:00:00',
+        'check_out' => '20:00:00',
+        'overtime_hours' => 2.0,
+        'worked_seconds' => 39600,
+        'status' => Attendance::STATUS_ON_TIME,
+    ]);
+
+    $service = app(PreNominaService::class);
+    $period = $service->createPeriodDetailed(1, [
+        'frequencyId' => $semId,
+        'frequency' => 'Semanal',
+        'startDate' => '2026-12-07',
+        'endDate' => '2026-12-13',
+    ]);
+
+    $row = collect($service->getPayrollData(1, (string) $period['periodId'], (string) $semId)['currentPeriod']['rows'])
+        ->firstWhere('employeeId', $employee->id);
+
+    expect($row['dailyRate'])->toBe(900.0)
+        ->and($row['hourlyOvertimeRate'])->toBe(225.0)
+        ->and($row['concepts']['salary'])->toBe(900.0)
+        ->and($row['concepts']['overtime'])->toBe(450.0)
+        ->and($row['perceptions'])->toBe(1350.0);
+})->skip($requiresMysql, 'Requiere MySQL/MariaDB.');

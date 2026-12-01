@@ -85,3 +85,28 @@ test('company rfc is required, valid and unique', function () {
     $this->actingAs(User::factory()->forCompany('USR010101AB1')->create())
         ->patch("/admin/companies/{$id}", ['rfc' => 'HAK010101AB1'])->assertForbidden();
 });
+
+test('platform administrator can auto-generate company email, secure password and credentials txt with RFC', function () {
+    Notification::fake();
+    $admin = User::factory()->platformAdmin()->create();
+    $companyId = DB::table('companies')->insertGetId(['name' => 'Acme Tech', 'rfc' => 'ACM010101AB1', 'is_active' => true]);
+    $roleId = DB::table('roles')->insertGetId(['name' => 'Recursos Humanos', 'created_at' => now()]);
+
+    $response = $this->actingAs($admin)->post('/admin/users', [
+        'name' => 'Sofía Ramírez',
+        'company_id' => $companyId,
+        'role_id' => $roleId,
+        'position_name' => 'Coordinadora RH',
+        'company_domain_name' => 'Acme Tech',
+        'auto_email' => true,
+        'generate_password' => true,
+    ])->assertRedirect();
+
+    $user = User::query()->where('email', 'sofia.coordinadora-rh@acmetech.com')->firstOrFail();
+    expect($user->company_id)->toBe($companyId)
+        ->and($user->password_set_at)->not->toBeNull()
+        ->and($user->email_verified_at)->not->toBeNull();
+
+    Notification::assertNotSentTo($user, CompanyInvitation::class);
+    $response->assertSessionHas('success');
+});

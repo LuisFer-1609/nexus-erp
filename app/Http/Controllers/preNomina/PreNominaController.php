@@ -42,12 +42,18 @@ class PreNominaController extends Controller
     public function storeEmpleado(Request $request): RedirectResponse
     {
         [$companyId, $actorId] = $this->actor($request);
-        $this->employeeService->create($companyId, $actorId, $request->all());
+        $result = $this->employeeService->createWithOptionalAccount($companyId, $actorId, $request->all());
         $this->preNominaService->syncCompanyOpenPeriods($companyId);
+
+        if ($result['credentials'] !== null) {
+            Inertia::flash('generatedCredentials', $result['credentials']);
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => 'Empleado registrado correctamente.',
+            'message' => $result['credentials'] !== null
+                ? 'Empleado registrado y cuenta de acceso creada. Se generó el archivo .txt con sus credenciales.'
+                : 'Empleado registrado correctamente.',
         ]);
 
         return back();
@@ -56,12 +62,18 @@ class PreNominaController extends Controller
     public function updateEmpleado(Request $request, Employee $employee): RedirectResponse
     {
         [$companyId, $actorId] = $this->actor($request);
-        $this->employeeService->update($companyId, $actorId, $employee, $request->all());
+        $result = $this->employeeService->updateWithOptionalAccount($companyId, $actorId, $employee, $request->all());
         $this->preNominaService->syncCompanyOpenPeriods($companyId);
+
+        if ($result['credentials'] !== null) {
+            Inertia::flash('generatedCredentials', $result['credentials']);
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => 'Datos del empleado actualizados.',
+            'message' => $result['credentials'] !== null
+                ? 'Datos del empleado actualizados y cuenta de acceso generada.'
+                : 'Datos del empleado actualizados.',
         ]);
 
         return back();
