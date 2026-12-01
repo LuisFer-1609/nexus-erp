@@ -14,27 +14,27 @@ NexusERP reúne en una sola plataforma el CRM, las checadas, la pre-nómina y el
 
 > Las contraseñas no se guardan en el repositorio. Complétalas en la copia que se entregue al evaluador.
 
-| Perfil | Correo | RFC en el inicio de sesión | Contraseña |
-|---|---|---|---|
-| Administrador de la plataforma | `admin@utt.com` | Dejar vacío | ______ |
-| Soporte (solo lectura) | `soporte@pruebas.test` | Dejar vacío | ______ |
-| Usuario de prueba 1 | `luis.fernando@pruebas.test` | RFC de su empresa | ______ |
-| Usuario de prueba 2 | `yair@pruebas.test` | RFC de su empresa | ______ |
-| Usuario de prueba 3 | `juan.angel@pruebas.test` | RFC de su empresa | ______ |
-| Usuario de prueba 4 | `jose.eduardo@pruebas.test` | RFC de su empresa | ______ |
+| Perfil                         | Correo                       | RFC en el inicio de sesión | Contraseña |
+| ------------------------------ | ---------------------------- | -------------------------- | ---------- |
+| Administrador de la plataforma | `admin@utt.com`              | Dejar vacío                | ______     |
+| Soporte (solo lectura)         | `soporte@pruebas.test`       | Dejar vacío                | ______     |
+| Usuario de prueba 1            | `luis.fernando@pruebas.test` | RFC de su empresa          | ______     |
+| Usuario de prueba 2            | `yair@pruebas.test`          | RFC de su empresa          | ______     |
+| Usuario de prueba 3            | `juan.angel@pruebas.test`    | RFC de su empresa          | ______     |
+| Usuario de prueba 4            | `jose.eduardo@pruebas.test`  | RFC de su empresa          | ______     |
 
 Empresas de prueba registradas en el despliegue: `PRU200101AA1`, `PRU200102BB2`, `PRU200103CC3` y `PRU200104DD4`. Confirma en el panel de administración qué empresa y rol tiene cada usuario.
 
 ## 3. Roles y accesos
 
-| Módulo | Administrador | Recursos Humanos | Marketing | General |
-|---|:-:|:-:|:-:|:-:|
-| Dashboard | Sí | Sí | Sí | Sí |
-| Checadas | Sí | Sí | Sí | Sí |
-| Nexus IA (asistente y WhatsApp) | Sí | Sí | Sí | Sí |
-| CRM: leads, clientes, campañas | Sí | No | Sí | No |
-| CRM: configuración | Sí | No | No | No |
-| Pre-nómina, empleados, asistencias y catálogos | Sí | Sí | No | No |
+| Módulo                                         | Administrador | Recursos Humanos | Marketing | General |
+| ---------------------------------------------- | :-----------: | :--------------: | :-------: | :-----: |
+| Dashboard                                      |      Sí       |        Sí        |    Sí     |   Sí    |
+| Checadas                                       |      Sí       |        Sí        |    Sí     |   Sí    |
+| Nexus IA (asistente y WhatsApp)                |      Sí       |        Sí        |    Sí     |   Sí    |
+| CRM: leads, clientes, campañas                 |      Sí       |        No        |    Sí     |   No    |
+| CRM: configuración                             |      Sí       |        No        |    No     |   No    |
+| Pre-nómina, empleados, asistencias y catálogos |      Sí       |        Sí        |    No     |   No    |
 
 El **administrador de la plataforma** gestiona empresas y accesos, pero no ve los datos de las empresas. El usuario de **soporte** elige una empresa y la consulta sin poder modificar nada.
 
@@ -144,10 +144,10 @@ Inicia sesión sin RFC, elige una empresa en **Elige una empresa** y consulta su
 
 ## 6. Problemas frecuentes
 
-| Problema | Qué hacer |
-|---|---|
-| No puedo iniciar sesión | Revisa RFC, correo y contraseña; confirma que la empresa esté activa y que ya hayas establecido tu contraseña |
-| Error 403 al abrir un módulo | Tu rol no tiene acceso; pide el cambio al administrador de la plataforma |
-| No puedo checar | Vincula tu cuenta a un empleado y permite la ubicación |
-| No llega el correo | El envío de correo aún no está configurado en el servidor; contacta al administrador |
-| Nexus no responde | Intenta de nuevo en unos segundos; si persiste, avisa al administrador |
+| Problema                     | Qué hacer                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| No puedo iniciar sesión      | Revisa RFC, correo y contraseña; confirma que la empresa esté activa y que ya hayas establecido tu contraseña |
+| Error 403 al abrir un módulo | Tu rol no tiene acceso; pide el cambio al administrador de la plataforma                                      |
+| No puedo checar              | Vincula tu cuenta a un empleado y permite la ubicación                                                        |
+| No llega el correo           | El envío de correo aún no está configurado en el servidor; contacta al administrador                          |
+| Nexus no responde            | Intenta de nuevo en unos segundos; si persiste, avisa al administrador                                        |

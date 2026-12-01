@@ -78,12 +78,12 @@ class ConversationService
             ->get()
             ->keyBy(NexusMessage::CONVERSATION_ID);
 
-        return $conversations->map(static fn (NexusConversation $c): array => [
+        return array_values($conversations->map(static fn (NexusConversation $c): array => [
             'id' => $c->id,
             'title' => $c->title,
             'last_message_at' => $c->last_message_at?->toIso8601String(),
-            'preview' => self::excerpt($latest->get($c->id)?->body ?? '', 90),
-        ])->values()->all();
+            'preview' => self::excerpt($latest->get($c->id)->body ?? '', 90),
+        ])->all());
     }
 
     /**
@@ -241,7 +241,7 @@ class ConversationService
      */
     public function deleteMessage(NexusConversation $conversation, NexusMessage $message): bool
     {
-        $this->deleteFiles($message->attachments()->pluck(NexusAttachment::PATH)->all());
+        $this->deleteFiles(array_values($message->attachments()->pluck(NexusAttachment::PATH)->all()));
         $message->delete();
 
         if (! $conversation->messages()->exists()) {
@@ -263,7 +263,7 @@ class ConversationService
             ->pluck(NexusAttachment::PATH)
             ->all();
 
-        $this->deleteFiles($paths);
+        $this->deleteFiles(array_values($paths));
         $conversation->delete();
     }
 
@@ -290,7 +290,7 @@ class ConversationService
             ->pluck(NexusAttachment::PATH)
             ->all();
 
-        $this->deleteFiles($paths);
+        $this->deleteFiles(array_values($paths));
 
         return $owned->delete();
     }
@@ -330,7 +330,7 @@ class ConversationService
             ->mapWithKeys(static fn (AiPendingAction $a): array => [$a->id => self::actionStatus($a)])
             ->all();
 
-        return $messages->map(fn (NexusMessage $m): array => $this->payload($m, $statuses))->values()->all();
+        return array_values($messages->map(fn (NexusMessage $m): array => $this->payload($m, $statuses))->all());
     }
 
     /**

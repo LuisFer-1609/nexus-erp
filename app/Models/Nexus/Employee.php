@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * Modelo de la tabla `employees`.
@@ -21,7 +22,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $sex
  * @property string|null $curp
  * @property string|null $ssn
- * @property \Illuminate\Support\Carbon|null $hire_date
+ * @property Carbon|null $hire_date
  * @property string $status
  * @property-read User $user
  * @property-read Area $area
@@ -35,6 +36,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Employee extends Model
 {
     use SoftDeletes;
+
     /** Nombre de la tabla. */
     public const TABLE = 'employees';
 

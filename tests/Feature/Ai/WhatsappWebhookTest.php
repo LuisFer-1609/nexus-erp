@@ -475,8 +475,8 @@ test('el dueño puede dar acceso a personas concretas con una mención, y quitá
             return new AnswerResult('ok', true);
         });
 
-    $fromYahir = fn (string $text) => inGroup($owner, $text, 'Yahir') + ['sender' => ['name' => 'Yahir', 'is_owner' => false, 'ids' => [$yahir]]];
-    $fromLuis = fn (string $text) => inGroup($owner, $text, 'Luis') + ['sender' => ['name' => 'Luis', 'is_owner' => false, 'ids' => ['5215559998888@s.whatsapp.net']]];
+    $fromYahir = fn (string $text) => array_replace(inGroup($owner, $text, 'Yahir'), ['sender' => ['name' => 'Yahir', 'is_owner' => false, 'ids' => [$yahir]]]);
+    $fromLuis = fn (string $text) => array_replace(inGroup($owner, $text, 'Luis'), ['sender' => ['name' => 'Luis', 'is_owner' => false, 'ids' => ['5215559998888@s.whatsapp.net']]]);
 
     fromBridge('entrante', inGroup($owner, 'autoriza a @5215551112222', isOwner: true) + ['mentions' => [$yahir]])
         ->assertOk()->assertJsonPath('reply', fn (string $reply) => str_contains($reply, 'ya puede consultarme datos'));

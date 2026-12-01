@@ -213,6 +213,11 @@ class ReportService
         return $spanish instanceof CarbonImmutable ? $spanish->isoFormat($format) : null;
     }
 
+    /**
+     * @param  array<array-key, mixed>  $columns
+     * @param  array<array-key, mixed>  $rows
+     * @return array<array-key, mixed>
+     */
     private function numericColumns(array $columns, array $rows): array
     {
         $numeric = [];

@@ -156,7 +156,11 @@ async function callApp(path, body, timeoutMs = 10_000) {
 function notifyStatus(id, status, phone = null) {
     void callApp('evento', { user_id: Number(id), status, phone }).catch(
         (error) =>
-            logError(id, 'No se pudo avisar a Nexus del estado:', error.message),
+            logError(
+                id,
+                'No se pudo avisar a Nexus del estado:',
+                error.message,
+            ),
     );
 }
 
@@ -317,10 +321,14 @@ async function onConnectionUpdate(id, generation, socket, state, update) {
 
     // Cierre transitorio (reinicio tras escanear el QR, red, etc.): se reconecta solo.
     if (code !== DisconnectReason.restartRequired) {
-        log(id, `Conexión cerrada (código ${code ?? 'desconocido'}); reconectando…`);
+        log(
+            id,
+            `Conexión cerrada (código ${code ?? 'desconocido'}); reconectando…`,
+        );
     }
 
-    session.retries = code === DisconnectReason.restartRequired ? 0 : session.retries;
+    session.retries =
+        code === DisconnectReason.restartRequired ? 0 : session.retries;
     scheduleReconnect(id);
 }
 
@@ -419,13 +427,21 @@ function onMessages(id, generation, socket, { messages, type }) {
         session.queue = session.queue
             .then(async () => {
                 if (ctx.chat.type === 'group') {
-                    ctx.chat.name = await groupName(session, socket, ctx.chat.id);
+                    ctx.chat.name = await groupName(
+                        session,
+                        socket,
+                        ctx.chat.id,
+                    );
                 }
 
                 return handleMessage(id, session, socket, message, ctx);
             })
             .catch((error) =>
-                logError(id, 'Error al atender el mensaje:', error?.message ?? error),
+                logError(
+                    id,
+                    'Error al atender el mensaje:',
+                    error?.message ?? error,
+                ),
             );
     }
 }
@@ -520,14 +536,20 @@ const server = createServer(async (req, res) => {
             (s) => s.status === 'connected',
         ).length;
 
-        return reply(res, 200, { ok: true, sessions: sessions.size, connected });
+        return reply(res, 200, {
+            ok: true,
+            sessions: sessions.size,
+            connected,
+        });
     }
 
     if (!authorized(req)) {
         return reply(res, 401, { error: 'unauthorized' });
     }
 
-    const match = /^\/sessions\/([^/]+)(?:\/(start|settings))?$/.exec(url.pathname);
+    const match = /^\/sessions\/([^/]+)(?:\/(start|settings))?$/.exec(
+        url.pathname,
+    );
 
     if (!match || !isValidId(match[1])) {
         return reply(res, 404, { error: 'not_found' });
@@ -540,9 +562,14 @@ const server = createServer(async (req, res) => {
             const body = await readJson(req);
             const session = sessionFor(id);
             session.settings.invocation = Boolean(body?.invocation_enabled);
-            log(id, `Nexus en otros chats: ${session.settings.invocation ? 'activado' : 'desactivado'}.`);
+            log(
+                id,
+                `Nexus en otros chats: ${session.settings.invocation ? 'activado' : 'desactivado'}.`,
+            );
 
-            return reply(res, 200, { invocation_enabled: session.settings.invocation });
+            return reply(res, 200, {
+                invocation_enabled: session.settings.invocation,
+            });
         }
 
         if (req.method === 'POST' && action === 'start') {
@@ -571,6 +598,8 @@ const server = createServer(async (req, res) => {
 
 // Solo escucha en la máquina local.
 server.listen(PORT, '127.0.0.1', () => {
-    console.log(`Puente de WhatsApp en 127.0.0.1:${PORT} → Nexus en ${APP_URL}`);
+    console.log(
+        `Puente de WhatsApp en 127.0.0.1:${PORT} → Nexus en ${APP_URL}`,
+    );
     void restoreSessions();
 });

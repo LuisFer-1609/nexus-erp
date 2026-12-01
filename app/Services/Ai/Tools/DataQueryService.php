@@ -474,7 +474,7 @@ final class DataQueryService
         }
 
         $seconds = [];
-        foreach (array_values($aggregates) as $i => $aggregate) {
+        foreach ($aggregates as $i => $aggregate) {
             if ($aggregate['seconds']) {
                 $seconds[] = count($groupBy) + $i;
             }

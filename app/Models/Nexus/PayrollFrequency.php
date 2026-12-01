@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class PayrollFrequency extends Model
 {
     use SoftDeletes;
+
     /** Nombre de la tabla. */
     public const TABLE = 'payroll_frequencies';
 
