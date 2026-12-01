@@ -23,7 +23,7 @@ import makeWASocket, {
     Browsers,
     DisconnectReason,
     downloadMediaMessage,
-    fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
@@ -201,7 +201,8 @@ async function connect(id) {
         const dir = join(AUTH_DIR, id);
         await mkdir(dir, { recursive: true });
         const { state, saveCreds } = await useMultiFileAuthState(dir);
-        const { version } = await fetchLatestBaileysVersion();
+        // Versión actual de WhatsApp Web: con una antigua la conexión se rechaza (405).
+        const { version } = await fetchLatestWaWebVersion();
 
         const socket = makeWASocket({
             version,
