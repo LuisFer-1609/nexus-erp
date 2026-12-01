@@ -66,7 +66,7 @@ class LeadController extends Controller
             ->orderByDesc('l.id')->paginate(25)->withQueryString();
         $labels = DB::table('lead_labels')->whereIn('lead_id', $leads->getCollection()->pluck('id'))
             ->orderBy('id')->get(['id', 'lead_id', 'name'])->groupBy('lead_id');
-        $leads->through(function (object $lead) use ($labels) {
+        $leads->through(function (\stdClass $lead) use ($labels) {
             $lead->labels = $labels->get($lead->id, []);
 
             return $lead;
@@ -174,11 +174,12 @@ class LeadController extends Controller
     public function removeLabel(Request $request, int $lead, int $label): RedirectResponse
     {
         $this->scopedLead($request, $lead);
-        abort_unless(DB::table('lead_labels')->where('lead_id', $lead)->where('id', $label)->delete(), 404);
+        abort_unless(DB::table('lead_labels')->where('lead_id', $lead)->where('id', $label)->delete() > 0, 404);
 
         return back();
     }
 
+    /** @return array<string, array<int, mixed>> */
     private function contactRules(): array
     {
         return [
@@ -188,6 +189,7 @@ class LeadController extends Controller
         ];
     }
 
+    /** @return array<string, array<int, mixed>> */
     private function trackingRules(int $company): array
     {
         return [

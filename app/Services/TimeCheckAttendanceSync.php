@@ -19,6 +19,7 @@ class TimeCheckAttendanceSync
 {
     public function __construct(
         private readonly AttendanceDay $day,
+        private readonly PreNominaService $preNomina,
     ) {}
 
     public function resolveEmployee(User $user): ?Employee
@@ -127,6 +128,7 @@ class TimeCheckAttendanceSync
 
         $date = $attendance->attendance_date->toDateString();
         $this->day->recalculate($employee->id, $date, $this->scheduleForDate($employee, CarbonImmutable::parse($date)));
+        $this->preNomina->syncEmployeeDate($employee->id, $date);
 
         return $attendance->refresh();
     }

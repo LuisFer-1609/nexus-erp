@@ -43,6 +43,7 @@ class PreNominaController extends Controller
     {
         [$companyId, $actorId] = $this->actor($request);
         $this->employeeService->create($companyId, $actorId, $request->all());
+        $this->preNominaService->syncCompanyOpenPeriods($companyId);
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -56,6 +57,7 @@ class PreNominaController extends Controller
     {
         [$companyId, $actorId] = $this->actor($request);
         $this->employeeService->update($companyId, $actorId, $employee, $request->all());
+        $this->preNominaService->syncCompanyOpenPeriods($companyId);
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -69,6 +71,7 @@ class PreNominaController extends Controller
     {
         [$companyId, $actorId] = $this->actor($request);
         $this->employeeService->delete($companyId, $actorId, $employee);
+        $this->preNominaService->syncCompanyOpenPeriods($companyId);
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -118,6 +121,9 @@ class PreNominaController extends Controller
         /** @var list<array<string, mixed>> $rows */
         $rows = $validated['rows'];
         $result = $this->employeeService->importConfirmedRows($companyId, $actorId, $rows);
+        if ($result['imported'] > 0) {
+            $this->preNominaService->syncCompanyOpenPeriods($companyId);
+        }
 
         $message = $result['skipped'] > 0
             ? "Se importaron {$result['imported']} empleado(s); {$result['skipped']} se omitieron por error."
@@ -189,7 +195,9 @@ class PreNominaController extends Controller
             'expected_check_out' => $schedule->check_out_time,
         ]);
         // Corregir un registro puede cambiar cuál es el primero o el último del día.
-        $day->recalculate($attendance->employee_id, $attendance->attendance_date->toDateString(), $schedule);
+        $date = $attendance->attendance_date->toDateString();
+        $day->recalculate($attendance->employee_id, $date, $schedule);
+        $this->preNominaService->syncEmployeeDate($attendance->employee_id, $date);
 
         return to_route('pre-nomina.asistencias.show', $attendance)->with('success', 'Corrección guardada correctamente.');
     }
@@ -212,34 +220,50 @@ class PreNominaController extends Controller
     {
         $validated = $request->validate([
             'payrollId' => 'required|integer',
-            'days' => 'nullable|integer',
-            'delays' => 'nullable|integer',
-            'absences' => 'nullable|integer',
-            'extra' => 'nullable|numeric',
-            'perceptions' => 'nullable|numeric',
-            'deductions' => 'nullable|numeric',
-            'net' => 'nullable|numeric',
-            'bonus' => 'nullable|numeric',
-            'customDeductions' => 'nullable|numeric',
-            'adjustmentReason' => 'nullable|string',
+            'days' => 'nullable|integer|min:0|max:365',
+            'delays' => 'nullable|integer|min:0',
+            'absences' => 'nullable|integer|min:0',
+            'extra' => 'nullable|numeric|min:0',
+            'perceptions' => 'nullable|numeric|min:0',
+            'deductions' => 'nullable|numeric|min:0',
+            'net' => 'nullable|numeric|min:0',
+            'bonus' => 'nullable|numeric|min:0',
+            'customDeductions' => 'nullable|numeric|min:0',
+            'adjustmentReason' => 'nullable|string|max:255',
+            'status' => 'nullable|string|in:Correcto,Revisar,Pendiente',
         ]);
 
         [$companyId] = $this->actor($request);
         abort_unless($this->preNominaService->ownsPayroll($companyId, (int) $validated['payrollId']), 404);
-        $this->preNominaService->saveAdjustment($companyId, (int) $validated['payrollId'], $validated);
+        $saved = $this->preNominaService->saveAdjustment($companyId, (int) $validated['payrollId'], $validated);
 
-        return back()->with('success', 'Ajuste manual guardado en la base de datos.');
+        Inertia::flash('toast', [
+            'type' => $saved ? 'success' : 'warning',
+            'message' => $saved
+                ? 'Ajuste manual guardado en la base de datos.'
+                : 'No se pudo guardar el ajuste manual (verifica que el período no esté Cerrado).',
+        ]);
+
+        return back();
     }
 
     public function recalcular(Request $request): RedirectResponse
     {
         $periodId = (int) $request->input('periodId');
+        $ok = false;
         if ($periodId > 0) {
             abort_unless($this->preNominaService->ownsPeriod($this->actor($request)[0], $periodId), 404);
-            $this->preNominaService->recalculatePeriod($periodId);
+            $ok = $this->preNominaService->recalculatePeriod($periodId);
         }
 
-        return back()->with('success', 'Pre-nómina recalculada con asistencias registradas.');
+        Inertia::flash('toast', [
+            'type' => $ok ? 'success' : 'warning',
+            'message' => $ok
+                ? 'Pre-nómina recalculada con asistencias y checadas registradas.'
+                : 'No se pudo recalcular el período (verifica que no esté cerrado).',
+        ]);
+
+        return back();
     }
 
     public function crearPeriodo(Request $request): RedirectResponse
@@ -247,16 +271,69 @@ class PreNominaController extends Controller
         $validated = $request->validate([
             'title' => 'required|string',
             'frequency' => 'required|string',
+            'frequencyId' => 'nullable|integer',
             'startDate' => 'required|date',
-            'endDate' => 'required|date',
+            'endDate' => 'required|date|after_or_equal:startDate',
             'paymentDate' => 'nullable|date',
             'type' => 'nullable|string',
         ]);
 
-        $newId = $this->preNominaService->createPeriod($this->actor($request)[0], $validated);
+        [$companyId] = $this->actor($request);
+        $result = $this->preNominaService->createPeriodDetailed($companyId, $validated);
 
-        return redirect()->route('pre-nomina.index', ['period' => $newId])
-            ->with('success', 'Nuevo período de pre-nómina creado y calculado en la base de datos.');
+        if ($result['periodId'] === null || $result['status'] === 'error') {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'No se pudo crear el período de pre-nómina. Verifica las fechas y la periodicidad.',
+            ]);
+
+            return back();
+        }
+
+        $freqLabel = $result['frequencyName'] !== '' ? $result['frequencyName'] : $validated['frequency'];
+        $count = $result['employeeCount'];
+
+        if ($result['status'] === 'closed') {
+            Inertia::flash('toast', [
+                'type' => 'warning',
+                'message' => "El período {$freqLabel} con esa fecha de inicio ya existe y está Cerrado; no se puede modificar.",
+            ]);
+        } elseif ($count === 0) {
+            Inertia::flash('toast', [
+                'type' => 'warning',
+                'message' => "Período {$freqLabel} guardado, pero no hay empleados activos asignados a esta periodicidad. Asigna empleados y presiona Recalcular.",
+            ]);
+        } elseif ($result['status'] === 'updated') {
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => "Período {$freqLabel} existente actualizado y recalculado ({$count} colaborador(es)).",
+            ]);
+        } else {
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => "Período {$freqLabel} creado y calculado con {$count} colaborador(es).",
+            ]);
+        }
+
+        return redirect()->route('pre-nomina.index', [
+            'period' => $result['periodId'],
+            'frequency' => $validated['frequencyId'] ?? 'todas',
+        ]);
+    }
+
+    public function eliminarPeriodo(Request $request, int $period): RedirectResponse
+    {
+        [$companyId] = $this->actor($request);
+        abort_unless($this->preNominaService->ownsPeriod($companyId, $period), 404);
+
+        $result = $this->preNominaService->deleteDraftPeriod($companyId, $period);
+
+        Inertia::flash('toast', [
+            'type' => $result['deleted'] ? 'success' : 'warning',
+            'message' => $result['message'],
+        ]);
+
+        return redirect()->route('pre-nomina.index');
     }
 
     public function cambiarEstado(Request $request): RedirectResponse
@@ -265,14 +342,51 @@ class PreNominaController extends Controller
         $status = (string) $request->input('status', 'Borrador');
 
         abort_unless($this->preNominaService->ownsPeriod($this->actor($request)[0], $periodId), 404);
-        $this->preNominaService->updatePeriodStatus($periodId, $status);
+        $saved = $this->preNominaService->updatePeriodStatus($periodId, $status);
 
-        return back()->with('success', "Estado del período actualizado a {$status}.");
+        Inertia::flash('toast', [
+            'type' => $saved ? 'success' : 'error',
+            'message' => $saved
+                ? "Estado del período actualizado a {$status}."
+                : 'No se pudo actualizar el estado del período.',
+        ]);
+
+        return back();
     }
 
     public function aprobarMasivo(Request $request): RedirectResponse
     {
-        return back()->with('success', 'Colaboradores aprobados correctamente.');
+        $validated = $request->validate([
+            'payrollIds' => 'required|array|min:1',
+            'payrollIds.*' => 'integer',
+            'action' => 'nullable|string|in:approve,bonus',
+            'bonusAmount' => 'nullable|numeric|min:1',
+        ]);
+
+        [$companyId] = $this->actor($request);
+        /** @var list<int> $ids */
+        $ids = array_values(array_map('intval', $validated['payrollIds']));
+        $action = (string) ($validated['action'] ?? 'approve');
+
+        if ($action === 'bonus') {
+            $bonus = (float) ($validated['bonusAmount'] ?? 500);
+            $count = $this->preNominaService->bulkBonus($companyId, $ids, $bonus);
+            $message = $count > 0
+                ? 'Se aplicó bono de $'.number_format($bonus, 0)." MXN a {$count} colaborador(es) en la base de datos."
+                : 'No se pudo aplicar el bono (verifica que el período no esté Cerrado).';
+        } else {
+            $count = $this->preNominaService->bulkApprove($companyId, $ids);
+            $message = $count > 0
+                ? "{$count} colaborador(es) aprobado(s) en la base de datos."
+                : 'No se pudo aprobar (verifica que el período no esté Cerrado).';
+        }
+
+        Inertia::flash('toast', [
+            'type' => $count > 0 ? 'success' : 'warning',
+            'message' => $message,
+        ]);
+
+        return back();
     }
 
     /** @return array<string, mixed> */
@@ -294,7 +408,7 @@ class PreNominaController extends Controller
     {
         $schedule = $record->employee->workSchedules->firstWhere('weekday', $record->attendance_date->dayOfWeekIso);
 
-        return ['id' => $record->id, 'date' => $record->attendance_date->toDateString(), 'employee' => trim($record->employee->user->name.' '.($record->employee->user->last_name ?? '')), 'employeeNumber' => $record->employee->code, 'checkIn' => $record->check_in ? substr($record->check_in, 0, 5) : null, 'checkOut' => $record->check_out ? substr($record->check_out, 0, 5) : null, 'delayMinutes' => (int) $record->late_minutes, 'overtimeMinutes' => (int) round(((float) $record->overtime_hours) * 60), 'earlyLeaveMinutes' => $record->early_leave_minutes, 'workedSeconds' => $record->worked_seconds, 'status' => Attendance::statusLabel($record->status), 'isManual' => false, 'scheduleStart' => $schedule?->check_in_time ? substr($schedule->check_in_time, 0, 5) : null, 'scheduleEnd' => $schedule?->check_out_time ? substr($schedule->check_out_time, 0, 5) : null, 'isDayOff' => (bool) ($schedule->is_rest_day ?? false)];
+        return ['id' => $record->id, 'date' => $record->attendance_date->toDateString(), 'employee' => trim($record->employee->user->name.' '.($record->employee->user->last_name ?? '')), 'employeeNumber' => $record->employee->code, 'checkIn' => $record->check_in ? substr($record->check_in, 0, 5) : null, 'checkOut' => $record->check_out ? substr($record->check_out, 0, 5) : null, 'delayMinutes' => (int) $record->late_minutes, 'overtimeMinutes' => (int) round(((float) $record->overtime_hours) * 60), 'earlyLeaveMinutes' => $record->early_leave_minutes, 'workedSeconds' => $record->worked_seconds, 'status' => Attendance::statusLabel($record->status), 'isManual' => false, 'scheduleStart' => $schedule?->check_in_time ? substr($schedule->check_in_time, 0, 5) : null, 'scheduleEnd' => $schedule?->check_out_time ? substr($schedule->check_out_time, 0, 5) : null, 'isDayOff' => (bool) $schedule?->is_rest_day];
     }
 
     /** El empleado debe ser de la empresa del usuario; si no, se responde como si no existiera. */

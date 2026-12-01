@@ -133,6 +133,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('ajustar', [PreNominaController::class, 'guardarAjuste'])->name('ajustar');
             Route::post('recalcular', [PreNominaController::class, 'recalcular'])->name('recalcular');
             Route::post('crear-periodo', [PreNominaController::class, 'crearPeriodo'])->name('crear-periodo');
+            Route::delete('periodos/{period}', [PreNominaController::class, 'eliminarPeriodo'])->whereNumber('period')->name('periodos.destroy');
             Route::post('cambiar-estado', [PreNominaController::class, 'cambiarEstado'])->name('cambiar-estado');
             Route::post('aprobar-masivo', [PreNominaController::class, 'aprobarMasivo'])->name('aprobar-masivo');
         });
