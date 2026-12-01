@@ -267,14 +267,21 @@ export function exportPayrollToCsv(
         ]),
     ];
 
+    // Evita que una hoja de cálculo interprete como fórmula el texto capturado.
+    const sanitizeCsvCell = (value: string): string => {
+        const str = String(value);
+        const safe =
+            /^[=+\-@\t\r]/.test(str) && !/^[+-]?\d+(\.\d+)?$/.test(str)
+                ? `'${str}`
+                : str;
+
+        return `"${safe.replace(/"/g, '""')}"`;
+    };
+
     const content =
         '\uFEFF' +
         csvRows
-            .map((line) =>
-                line
-                    .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-                    .join(','),
-            )
+            .map((line) => line.map((cell) => sanitizeCsvCell(cell)).join(','))
             .join('\n');
 
     triggerFileDownload(

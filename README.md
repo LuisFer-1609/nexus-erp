@@ -461,18 +461,6 @@ Abre el listado general de oportunidades comerciales.
 
 Desde el listado de leads, el usuario puede seleccionar la acción **Ver ficha** para consultar la información detallada del lead.
 
-**CRM → Clientes**
-
-Abre la cartera general de clientes registrados.
-
-**CRM → Clientes → Ver cliente → Ficha de cliente**
-
-Desde el listado de clientes, la acción **Ver cliente** abre su ficha detallada.
-
-**Ficha de cliente → Breadcrumb CRM / Clientes → Clientes**
-
-El breadcrumb permite regresar desde la ficha individual al listado general de clientes.
-
 **CRM → Asistente IA**
 
 Abre directamente la interfaz del asistente empresarial.
@@ -511,8 +499,6 @@ CRM → Dashboard
 
 CRM → Leads → Ficha de cliente
 
-CRM → Clientes → Ficha de cliente
-
 CRM → Asistente IA
 
 CRM → Configuración
@@ -531,20 +517,18 @@ PRE-NÓMINA → Pre-nómina
 
 En la página **Prototipado** de Figma, las principales acciones utilizan navegación por clic para permitir probar el flujo del sistema.
 
-| Acción                         | Destino          |
-| ------------------------------ | ---------------- |
-| Ingresar a NexusERP            | Dashboard CRM    |
-| CRM → Dashboard                | Dashboard CRM    |
-| CRM → Leads                    | Leads            |
-| CRM → Clientes                 | Clientes         |
-| CRM → Asistente IA             | Asistente IA     |
-| CRM → Configuración            | Configuración    |
-| PRE-NÓMINA → Empleados         | Empleados        |
-| PRE-NÓMINA → Asistencias       | Asistencias      |
-| PRE-NÓMINA → Pre-nómina        | Pre-nómina       |
-| Ver ficha desde Leads          | Ficha de cliente |
-| Ver cliente desde Clientes     | Ficha de cliente |
-| Breadcrumb de Ficha de cliente | Clientes         |
+| Acción                   | Destino          |
+| ------------------------ | ---------------- |
+| Ingresar a NexusERP      | Dashboard CRM    |
+| CRM → Dashboard          | Dashboard CRM    |
+| CRM → Leads              | Leads            |
+| CRM → Clientes           | Clientes         |
+| CRM → Asistente IA       | Asistente IA     |
+| CRM → Configuración      | Configuración    |
+| PRE-NÓMINA → Empleados   | Empleados        |
+| PRE-NÓMINA → Asistencias | Asistencias      |
+| PRE-NÓMINA → Pre-nómina  | Pre-nómina       |
+| Ver ficha desde Leads    | Ficha de cliente |
 
 ---
 
