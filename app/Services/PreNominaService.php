@@ -391,6 +391,9 @@ class PreNominaService
             $period = $periodCache[$periodId];
 
             $empId = (int) $payroll->getAttribute(Payroll::EMPLOYEE_ID);
+            $employee = Employee::query()->find($empId);
+            $dailySalary = $employee !== null ? $employee->effectiveDailySalary(self::DEFAULT_DAILY_SALARY) : self::DEFAULT_DAILY_SALARY;
+            $overtimeRate = $employee !== null ? $employee->effectiveOvertimeRate() : self::DEFAULT_OVERTIME_RATE;
             $earlyLeaveMinutes = 0;
             if ($period !== null) {
                 $startDate = $this->normalizeDateString($period->getAttribute(PayrollPeriod::START_DATE));
@@ -405,7 +408,7 @@ class PreNominaService
             $extra = (float) $payroll->getAttribute(Payroll::OVERTIME_HOURS);
             $currentPerceptions = (float) $payroll->getAttribute(Payroll::TOTAL_PERCEPTIONS);
 
-            $basePerceptions = round(($daysWorked * self::DEFAULT_DAILY_SALARY) + ($extra * self::DEFAULT_OVERTIME_RATE), 2);
+            $basePerceptions = round(($daysWorked * $dailySalary) + ($extra * $overtimeRate), 2);
             $existingBonus = max(0.0, round($currentPerceptions - $basePerceptions, 2));
             $newBonus = round($existingBonus + $bonusAmount, 2);
 
@@ -415,8 +418,8 @@ class PreNominaService
                 absences: $absences,
                 extraHours: $extra,
                 earlyLeaveMinutes: $earlyLeaveMinutes,
-                dailySalary: self::DEFAULT_DAILY_SALARY,
-                overtimeRate: self::DEFAULT_OVERTIME_RATE,
+                dailySalary: $dailySalary,
+                overtimeRate: $overtimeRate,
                 bonus: $newBonus,
             );
 
@@ -841,8 +844,8 @@ class PreNominaService
             $empFreqId = (int) $emp->getAttribute(Employee::PAYROLL_FREQUENCY_ID);
             $empFreqName = (string) ($frequencyMap[$empFreqId] ?? 'Ordinaria');
 
-            $dailySalary = self::DEFAULT_DAILY_SALARY;
-            $overtimeRate = self::DEFAULT_OVERTIME_RATE;
+            $dailySalary = $emp->effectiveDailySalary(self::DEFAULT_DAILY_SALARY);
+            $overtimeRate = $emp->effectiveOvertimeRate();
 
             $delays = (int) $payroll->getAttribute(Payroll::LATE_COUNT);
             $absences = (int) $payroll->getAttribute(Payroll::ABSENCE_COUNT);
@@ -933,6 +936,10 @@ class PreNominaService
      */
     private function upsertPayrollFromMetrics(int $periodId, int $employeeId, int $expectedDays, array $metrics): void
     {
+        $employee = Employee::query()->find($employeeId);
+        $dailySalary = $employee !== null ? $employee->effectiveDailySalary(self::DEFAULT_DAILY_SALARY) : self::DEFAULT_DAILY_SALARY;
+        $overtimeRate = $employee !== null ? $employee->effectiveOvertimeRate() : self::DEFAULT_OVERTIME_RATE;
+
         $hasAttendances = $metrics['hasAttendances'];
         $daysWorked = $hasAttendances ? $metrics['workedDays'] : $expectedDays;
         $delays = $hasAttendances ? $metrics['delays'] : 0;
@@ -947,8 +954,8 @@ class PreNominaService
             absences: $absences,
             extraHours: $extraHours,
             earlyLeaveMinutes: $earlyLeaveMinutes,
-            dailySalary: self::DEFAULT_DAILY_SALARY,
-            overtimeRate: self::DEFAULT_OVERTIME_RATE,
+            dailySalary: $dailySalary,
+            overtimeRate: $overtimeRate,
         );
 
         $hasIssues = $delays > 0 || $absences > 0 || $earlyLeaves > 0;
@@ -1387,6 +1394,7 @@ class PreNominaService
                     'contact' => (string) ($emp->user->getAttribute(NexusUser::PHONE) ?? '—'),
                     'date' => $emp->hire_date?->toDateString() ?? '—',
                     'status' => $isActive ? 'Activo' : 'Inactivo',
+                    'dailySalary' => $emp->effectiveDailySalary(self::DEFAULT_DAILY_SALARY),
                     'schedule' => '09:00–18:00',
                 ];
             }
