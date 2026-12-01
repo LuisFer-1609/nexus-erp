@@ -167,7 +167,7 @@ const handleAreaChange = (): void => {
     }
 };
 
-const pickRandom = <T,>(items: readonly T[]): T =>
+const pickRandom = <T>(items: readonly T[]): T =>
     items[Math.floor(Math.random() * items.length)];
 
 const randomDigits = (length: number): string =>
