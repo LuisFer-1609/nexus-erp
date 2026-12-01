@@ -6,6 +6,7 @@ use App\Http\Controllers\admin\CompanyUserController;
 use App\Http\Controllers\admin\PlatformAdminController;
 use App\Http\Controllers\ChecadasController;
 use App\Http\Controllers\crm\CrmController;
+use App\Http\Controllers\crm\LeadController;
 use App\Http\Controllers\crm\MetaAssetController;
 use App\Http\Controllers\crm\MetaCampaignController;
 use App\Http\Controllers\crm\MetaConnectionController;
@@ -64,7 +65,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('meta/campaigns/save', [MetaCampaignController::class, 'save'])->name('meta.campaigns.save');
             Route::post('meta/leads/import', [MetaLeadImportController::class, 'store'])->name('meta.leads.import');
             Route::get('campanas', [MetaCampaignController::class, 'index'])->name('campanas');
-            Route::get('leads', [CrmController::class, 'leads'])->name('leads');
+            Route::get('leads', [LeadController::class, 'index'])->name('leads');
+            Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
+            Route::prefix('leads/{lead}')->whereNumber('lead')->name('leads.')->group(function () {
+                Route::get('/', [LeadController::class, 'show'])->name('show');
+                Route::patch('/', [LeadController::class, 'update'])->name('update');
+                Route::patch('contact', [LeadController::class, 'updateContact'])->name('contact.update');
+                Route::post('comments', [LeadController::class, 'comment'])->name('comments.store');
+                Route::post('labels', [LeadController::class, 'label'])->name('labels.store');
+                Route::delete('labels/{label}', [LeadController::class, 'removeLabel'])->whereNumber('label')->name('labels.destroy');
+            });
             Route::get('clientes', [CrmController::class, 'clientes'])->name('clientes');
             Route::get('clientes/{cliente}', [CrmController::class, 'cliente'])->name('clientes.show');
             Route::get('configuracion', [CrmController::class, 'configuracion'])->middleware(EnsureCompanyRole::class.':Administrador')->name('configuracion');
