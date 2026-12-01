@@ -23,6 +23,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $curp
  * @property string|null $ssn
  * @property Carbon|null $hire_date
+ * @property float|null $daily_salary
+ * @property float|null $overtime_rate
  * @property string $status
  * @property-read User $user
  * @property-read Area $area
@@ -62,6 +64,10 @@ class Employee extends Model
 
     public const HIRE_DATE = 'hire_date';
 
+    public const DAILY_SALARY = 'daily_salary';
+
+    public const OVERTIME_RATE = 'overtime_rate';
+
     public const STATUS = 'status';
 
     public const CREATED_AT = 'created_at';
@@ -82,13 +88,39 @@ class Employee extends Model
 
     protected $fillable = [
         'id_user', 'nationality_id', 'payroll_frequency_id', 'area_id', 'position_id',
-        'code', 'sex', 'curp', 'ssn', 'hire_date', 'status',
+        'code', 'sex', 'curp', 'ssn', 'hire_date', 'daily_salary', 'overtime_rate', 'status',
         'created_user_id', 'updated_user_id', 'deleted_user_id',
     ];
 
     protected function casts(): array
     {
-        return ['hire_date' => 'date'];
+        return [
+            'hire_date' => 'date',
+            'daily_salary' => 'float',
+            'overtime_rate' => 'float',
+        ];
+    }
+
+    public function effectiveDailySalary(float $fallback = 500.0): float
+    {
+        $salary = $this->getAttribute(self::DAILY_SALARY);
+
+        return is_numeric($salary) && (float) $salary > 0 ? round((float) $salary, 2) : $fallback;
+    }
+
+    public function effectiveOvertimeRate(?float $fallback = null): float
+    {
+        $rate = $this->getAttribute(self::OVERTIME_RATE);
+        if (is_numeric($rate) && (float) $rate > 0) {
+            return round((float) $rate, 2);
+        }
+
+        if ($fallback !== null && $fallback > 0) {
+            return round($fallback, 2);
+        }
+
+        // Tarifa estándar LFT: hora doble a partir de jornada de 8 h sobre el salario diario.
+        return round(($this->effectiveDailySalary() / 8.0) * 2.0, 2);
     }
 
     public $timestamps = true;

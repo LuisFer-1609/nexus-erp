@@ -32,6 +32,7 @@ type PreviewRow = {
         position: string;
         frequency: string;
         hire_date: string;
+        daily_salary?: string;
     };
     payload: CsvPayload | null;
 };
@@ -311,6 +312,9 @@ const confirmImport = (): void => {
                                                 Área / Puesto
                                             </th>
                                             <th class="px-3 py-2.5">
+                                                Salario diario
+                                            </th>
+                                            <th class="px-3 py-2.5">
                                                 Observaciones
                                             </th>
                                         </tr>
@@ -360,6 +364,15 @@ const confirmImport = (): void => {
                                             >
                                                 {{ row.raw.area || '—' }} ·
                                                 {{ row.raw.position || '—' }}
+                                            </td>
+                                            <td
+                                                class="px-3 py-2.5 font-mono text-xs text-slate-700 tabular-nums"
+                                            >
+                                                {{
+                                                    row.raw.daily_salary
+                                                        ? `$${row.raw.daily_salary}`
+                                                        : '$500.00 (base)'
+                                                }}
                                             </td>
                                             <td class="px-3 py-2.5 text-xs">
                                                 <span

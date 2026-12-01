@@ -17,17 +17,53 @@ use Carbon\CarbonImmutable;
  */
 class TimeCheckAttendanceSync
 {
+    /** Si una entrada quedó abierta más de 18 h sin salida, se asume olvido de salida y la siguiente checada inicia nueva entrada. */
+    public const MAX_OPEN_SHIFT_HOURS = 18;
+
     public function __construct(
         private readonly AttendanceDay $day,
         private readonly PreNominaService $preNomina,
     ) {}
+
+    public function latestCheckFor(User $user, bool $lock = false): ?TimeCheck
+    {
+        $query = TimeCheck::query()
+            ->with('attendance')
+            ->where('user_id', $user->id)
+            ->orderByDesc('id');
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return $query->first();
+    }
+
+    public function nextIsEntry(?TimeCheck $lastCheck, ?CarbonImmutable $now = null): bool
+    {
+        if ($lastCheck === null || ! $lastCheck->is_entry) {
+            return true;
+        }
+
+        $reference = $now ?? CarbonImmutable::now();
+        $lastAt = CarbonImmutable::instance($lastCheck->checked_at);
+
+        // Si el empleado olvidó checar salida hace más de 18 horas, reiniciar el ciclo a Entrada.
+        if ($lastAt->diffInSeconds($reference, false) >= self::MAX_OPEN_SHIFT_HOURS * 3600) {
+            return true;
+        }
+
+        return false;
+    }
 
     public function resolveEmployee(User $user): ?Employee
     {
         if ($user->employee_id !== null) {
             $linked = Employee::query()
                 ->with(['user', 'area', 'position', 'workSchedules'])
-                ->find($user->employee_id);
+                ->whereKey($user->employee_id)
+                ->where(Employee::STATUS, 'activo')
+                ->first();
 
             if ($linked !== null && ($user->company_id === null || (int) $linked->user->company_id === (int) $user->company_id)) {
                 return $linked;
@@ -151,11 +187,14 @@ class TimeCheckAttendanceSync
             ->where('user_id', $check->user_id)
             ->where('id', '<', $check->id)
             ->where('employee_id', $employee->id)
-            ->orderByDesc('checked_at')
             ->orderByDesc('id')
             ->first();
 
-        $open = $entry?->is_entry
+        $withinShiftWindow = $entry !== null
+            && $entry->is_entry
+            && CarbonImmutable::instance($entry->checked_at)->diffInSeconds(CarbonImmutable::instance($check->checked_at), false) < self::MAX_OPEN_SHIFT_HOURS * 3600;
+
+        $open = $withinShiftWindow
             ? Attendance::query()->whereKey($entry->attendance_id)->whereNull(Attendance::CHECK_OUT)->first()
             : null;
 

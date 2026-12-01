@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Nexus\Area;
 use App\Models\Nexus\Attendance;
+use App\Models\Nexus\Company;
 use App\Models\Nexus\Employee;
 use App\Models\Nexus\Incident;
 use App\Models\Nexus\Nationality;
@@ -12,6 +13,7 @@ use App\Models\Nexus\Position;
 use App\Models\Nexus\Role;
 use App\Models\Nexus\User as NexusUser;
 use App\Models\Nexus\WorkSchedule;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +31,13 @@ use Throwable;
 class EmployeeService
 {
     private const ROLE_GENERAL = 4;
+
+    private readonly UserProvisioningService $provisioning;
+
+    public function __construct(?UserProvisioningService $provisioning = null)
+    {
+        $this->provisioning = $provisioning ?? new UserProvisioningService;
+    }
 
     /**
      * @return array<string, mixed>
@@ -127,12 +136,26 @@ class EmployeeService
                 ->groupBy(Incident::EMPLOYEE_ID)
                 ->pluck('total', 'employee_id');
 
-        $rows = $employees->map(function (Employee $emp) use ($attendanceSummary, $incidentCounts): array {
+        $linkedAccounts = $employeeIds === []
+            ? collect()
+            : User::query()
+                ->where(User::COMPANY_ID, $companyId)
+                ->whereIn(User::EMPLOYEE_ID, $employeeIds)
+                ->get(['id', 'email', User::EMPLOYEE_ID])
+                ->keyBy(User::EMPLOYEE_ID);
+
+        $company = Company::query()->whereKey($companyId)->first(['id', 'name', 'rfc']);
+
+        $rows = $employees->map(function (Employee $emp) use ($attendanceSummary, $incidentCounts, $linkedAccounts): array {
             $user = $emp->user;
             $firstName = (string) ($user->getAttribute(NexusUser::NAME) ?? '');
             $lastName = (string) ($user->getAttribute(NexusUser::LAST_NAME) ?? '');
             $fullName = trim($firstName.' '.$lastName);
             $att = $attendanceSummary->get($emp->id);
+            $dailySalary = $emp->effectiveDailySalary(PreNominaService::DEFAULT_DAILY_SALARY);
+            $rawOvertimeRate = $emp->getAttribute(Employee::OVERTIME_RATE);
+            /** @var User|null $linkedAccount */
+            $linkedAccount = $linkedAccounts->get($emp->id);
 
             return [
                 'id' => (int) $emp->id,
@@ -158,6 +181,10 @@ class EmployeeService
                 'curp' => (string) ($emp->curp ?? ''),
                 'ssn' => (string) ($emp->ssn ?? ''),
                 'hire_date' => $emp->hire_date?->toDateString() ?? '',
+                'daily_salary' => $dailySalary,
+                'overtime_rate' => is_numeric($rawOvertimeRate) && (float) $rawOvertimeRate > 0 ? round((float) $rawOvertimeRate, 2) : null,
+                'monthly_salary_estimate' => round($dailySalary * 30, 2),
+                'linked_account_email' => $linkedAccount !== null ? (string) $linkedAccount->email : null,
                 'date' => $emp->hire_date?->toDateString() ?? '—',
                 'status' => $emp->status === 'activo' ? 'Activo' : 'Inactivo',
                 'raw_status' => $emp->status,
@@ -172,6 +199,11 @@ class EmployeeService
         })->values()->all();
 
         return [
+            'company' => [
+                'id' => $companyId,
+                'name' => (string) ($company?->getAttribute('name') ?? ''),
+                'rfc' => (string) ($company?->getAttribute('rfc') ?? ''),
+            ],
             'employees' => $rows,
             'catalogs' => [
                 'areas' => $areas,
@@ -197,7 +229,7 @@ class EmployeeService
                 $companyId,
                 $data['first_name'],
                 $data['last_name'],
-                $data['code'] ?: null,
+                ! empty($data['code']) ? (string) $data['code'] : null,
             );
 
             $status = (string) ($data['status'] ?? 'activo');
@@ -231,6 +263,12 @@ class EmployeeService
                 Employee::CURP => $data['curp'] ?? null,
                 Employee::SSN => $data['ssn'] ?? null,
                 Employee::HIRE_DATE => $data['hire_date'] ?? null,
+                Employee::DAILY_SALARY => isset($data['daily_salary']) && is_numeric($data['daily_salary'])
+                    ? round((float) $data['daily_salary'], 2)
+                    : PreNominaService::DEFAULT_DAILY_SALARY,
+                Employee::OVERTIME_RATE => isset($data['overtime_rate']) && is_numeric($data['overtime_rate']) && (float) $data['overtime_rate'] > 0
+                    ? round((float) $data['overtime_rate'], 2)
+                    : null,
                 Employee::STATUS => $status,
                 Employee::CREATED_USER_ID => $actorId,
             ]);
@@ -238,6 +276,57 @@ class EmployeeService
             $this->seedDefaultSchedules($employee, $actorId, $data['hire_date'] ?? null);
 
             return $employee;
+        });
+    }
+
+    /**
+     * Registra al empleado y, si se solicitó, crea su cuenta de inicio de sesión vinculada
+     * con correo automático (`primernombre.puesto@empresa.com`), contraseña segura y datos del RFC.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{employee: Employee, credentials: array<string, mixed>|null}
+     *
+     * @throws ValidationException
+     */
+    public function createWithOptionalAccount(int $companyId, int $actorId, array $input): array
+    {
+        $createAccount = filter_var($input['create_account'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($createAccount) {
+            $this->validateAccountOptions($companyId, $input);
+        }
+
+        return DB::transaction(function () use ($companyId, $actorId, $input, $createAccount): array {
+            $employee = $this->create($companyId, $actorId, $input);
+            $credentials = $createAccount
+                ? $this->provisionAccessAccount($companyId, $employee, $input)
+                : null;
+
+            return ['employee' => $employee, 'credentials' => $credentials];
+        });
+    }
+
+    /**
+     * Actualiza al empleado y, si se solicitó y aún no tiene cuenta, crea su cuenta vinculada.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{employee: Employee, credentials: array<string, mixed>|null}
+     *
+     * @throws ValidationException
+     */
+    public function updateWithOptionalAccount(int $companyId, int $actorId, Employee $employee, array $input): array
+    {
+        $createAccount = filter_var($input['create_account'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($createAccount) {
+            $this->validateAccountOptions($companyId, $input, $employee->id);
+        }
+
+        return DB::transaction(function () use ($companyId, $actorId, $employee, $input, $createAccount): array {
+            $updated = $this->update($companyId, $actorId, $employee, $input);
+            $credentials = $createAccount
+                ? $this->provisionAccessAccount($companyId, $updated, $input)
+                : null;
+
+            return ['employee' => $updated, 'credentials' => $credentials];
         });
     }
 
@@ -251,7 +340,7 @@ class EmployeeService
         $this->assertBelongsToCompany($companyId, $employee);
         $data = $this->validate($companyId, $input, $employee->id);
 
-        return DB::transaction(function () use ($actorId, $employee, $data): Employee {
+        return DB::transaction(function () use ($actorId, $employee, $data, $input): Employee {
             $status = (string) ($data['status'] ?? $employee->status);
             $user = $employee->user;
 
@@ -266,6 +355,16 @@ class EmployeeService
             $user->save();
 
             $code = trim((string) ($data['code'] ?? ''));
+            $salaryPayload = [];
+            if (array_key_exists('daily_salary', $data) && is_numeric($data['daily_salary'])) {
+                $salaryPayload[Employee::DAILY_SALARY] = round((float) $data['daily_salary'], 2);
+            }
+            if (array_key_exists('overtime_rate', $input)) {
+                $salaryPayload[Employee::OVERTIME_RATE] = isset($data['overtime_rate']) && is_numeric($data['overtime_rate']) && (float) $data['overtime_rate'] > 0
+                    ? round((float) $data['overtime_rate'], 2)
+                    : null;
+            }
+
             $employee->fill([
                 Employee::NATIONALITY_ID => (int) $data['nationality_id'],
                 Employee::PAYROLL_FREQUENCY_ID => (int) $data['payroll_frequency_id'],
@@ -276,6 +375,7 @@ class EmployeeService
                 Employee::CURP => $data['curp'] ?? null,
                 Employee::SSN => $data['ssn'] ?? null,
                 Employee::HIRE_DATE => $data['hire_date'] ?? null,
+                ...$salaryPayload,
                 Employee::STATUS => $status,
                 Employee::UPDATED_USER_ID => $actorId,
             ]);
@@ -432,6 +532,8 @@ class EmployeeService
             'curp',
             'nss',
             'fecha_ingreso',
+            'salario_diario',
+            'tarifa_hora_extra',
             'nacionalidad',
             'area',
             'puesto',
@@ -448,6 +550,8 @@ class EmployeeService
             'LOGM950312MNLNPR01',
             '12345678901',
             '2026-11-01',
+            '550.00',
+            '',
             'Mexicana',
             'RH',
             'AUX-RH',
@@ -456,6 +560,106 @@ class EmployeeService
         ]);
 
         return "\xEF\xBB\xBF".$header."\n".$example."\n";
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
+     */
+    private function validateAccountOptions(int $companyId, array $input, ?int $employeeId = null): void
+    {
+        $company = Company::query()->whereKey($companyId)->first(['id', 'name', 'rfc', 'is_active']);
+        if ($company === null || ! (bool) $company->getAttribute('is_active') || trim((string) $company->getAttribute('rfc')) === '') {
+            throw ValidationException::withMessages([
+                'create_account' => 'La empresa debe estar activa y tener un RFC registrado para crear cuentas de acceso.',
+            ]);
+        }
+
+        if ($employeeId !== null && User::query()->where(User::EMPLOYEE_ID, $employeeId)->exists()) {
+            throw ValidationException::withMessages([
+                'create_account' => 'Este empleado ya tiene una cuenta de acceso vinculada.',
+            ]);
+        }
+
+        $manualEmail = Str::lower(trim((string) ($input['account_email'] ?? '')));
+        Validator::make([
+            'email_company_name' => $input['email_company_name'] ?? null,
+            'account_email' => $manualEmail !== '' ? $manualEmail : null,
+            'account_role_id' => $input['account_role_id'] ?? ($input['role_id'] ?? null),
+        ], [
+            'email_company_name' => ['nullable', 'string', 'max:120'],
+            'account_email' => ['nullable', 'email', 'max:255', 'unique:auth_users,email'],
+            'account_role_id' => ['nullable', 'integer', Rule::exists('roles', 'id')->where(fn ($q) => $q->whereNull('deleted_at'))],
+        ], [
+            'account_email.email' => 'El correo de acceso no tiene un formato válido.',
+            'account_email.unique' => 'Ese correo electrónico ya está registrado en otra cuenta.',
+        ])->validate();
+    }
+
+    /**
+     * Crea la cuenta en `auth_users` vinculada directamente al empleado y devuelve el paquete de credenciales para el `.txt`.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function provisionAccessAccount(int $companyId, Employee $employee, array $input): array
+    {
+        $employee->loadMissing(['user', 'position']);
+        $company = Company::query()->whereKey($companyId)->firstOrFail(['id', 'name', 'rfc']);
+
+        $companyName = trim((string) ($company->getAttribute('name') ?? 'Empresa'));
+        $companyRfc = strtoupper(trim((string) ($company->getAttribute('rfc') ?? '')));
+        $domainCompany = trim((string) ($input['email_company_name'] ?? ''));
+        if ($domainCompany === '') {
+            $domainCompany = $companyName;
+        }
+
+        $firstName = trim((string) ($employee->user->getAttribute(NexusUser::NAME) ?? ''));
+        $lastName = trim((string) ($employee->user->getAttribute(NexusUser::LAST_NAME) ?? ''));
+        $fullName = trim($firstName.' '.$lastName);
+        $positionName = trim((string) ($employee->position->getAttribute(Position::NAME) ?? ''));
+
+        $manualEmail = Str::lower(trim((string) ($input['account_email'] ?? '')));
+        $email = $manualEmail !== ''
+            ? $manualEmail
+            : $this->provisioning->generateUniqueEmail($firstName, $positionName, $domainCompany);
+
+        $roleId = (int) ($input['account_role_id'] ?? ($input['role_id'] ?? ($employee->user->getAttribute(NexusUser::ROLE_ID) ?? self::ROLE_GENERAL)));
+        $roleName = (string) (Role::query()->whereKey($roleId)->value(Role::NAME) ?? 'General');
+        $plainPassword = $this->provisioning->generateSecurePassword(14);
+
+        $authUser = User::query()->create([
+            'name' => $fullName !== '' ? $fullName : $firstName,
+            'email' => $email,
+            'password' => Hash::make($plainPassword),
+        ]);
+        $authUser->forceFill([
+            'company_id' => $companyId,
+            'role_id' => $roleId,
+            'erp_user_id' => $employee->id_user,
+            'employee_id' => $employee->id,
+            'email_verified_at' => now(),
+            'password_set_at' => now(),
+        ])->save();
+
+        // Sincronizar rol y bandera admin en la tabla ERP `users`
+        $employee->user->forceFill([
+            NexusUser::ROLE_ID => $roleId,
+            NexusUser::IS_ADMIN => $roleName === 'Administrador',
+        ])->save();
+
+        return $this->provisioning->buildCredentialsPayload(
+            companyName: $companyName,
+            companyRfc: $companyRfc,
+            employeeName: $fullName,
+            employeeCode: (string) ($employee->code ?? ''),
+            positionName: $positionName,
+            roleName: $roleName,
+            email: $email,
+            plainPassword: $plainPassword,
+            dailySalary: $employee->effectiveDailySalary(PreNominaService::DEFAULT_DAILY_SALARY),
+        );
     }
 
     /**
@@ -498,6 +702,8 @@ class EmployeeService
             'curp' => ['nullable', 'string', 'size:18', 'regex:/^[A-Z0-9]{18}$/'],
             'ssn' => ['nullable', 'string', 'max:11', 'regex:/^[0-9]{1,11}$/'],
             'hire_date' => ['required', 'date'],
+            'daily_salary' => ['nullable', 'numeric', 'min:1', 'max:999999.99'],
+            'overtime_rate' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             'nationality_id' => [
                 'required',
                 'integer',
@@ -534,6 +740,9 @@ class EmployeeService
             'curp.regex' => 'La CURP solo puede contener letras y números.',
             'ssn.regex' => 'El NSS debe contener únicamente dígitos (máximo 11).',
             'hire_date.required' => 'La fecha de ingreso es obligatoria.',
+            'daily_salary.numeric' => 'El salario diario debe ser una cantidad numérica válida.',
+            'daily_salary.min' => 'El salario diario debe ser mayor a $0 MXN.',
+            'overtime_rate.numeric' => 'La tarifa de hora extra debe ser una cantidad numérica válida.',
             'nationality_id.required' => 'Selecciona una nacionalidad.',
             'area_id.required' => 'Selecciona un área.',
             'position_id.required' => 'Selecciona un puesto.',
@@ -643,6 +852,14 @@ class EmployeeService
             'fecha_ingreso' => 'hire_date',
             'hire_date' => 'hire_date',
             'ingreso' => 'hire_date',
+            'salario_diario' => 'daily_salary',
+            'sueldo_diario' => 'daily_salary',
+            'sueldo' => 'daily_salary',
+            'salario' => 'daily_salary',
+            'daily_salary' => 'daily_salary',
+            'tarifa_hora_extra' => 'overtime_rate',
+            'hora_extra' => 'overtime_rate',
+            'overtime_rate' => 'overtime_rate',
             'nacionalidad' => 'nationality',
             'nationality' => 'nationality',
             'area' => 'area',
@@ -665,6 +882,8 @@ class EmployeeService
             'curp' => '',
             'ssn' => '',
             'hire_date' => '',
+            'daily_salary' => '',
+            'overtime_rate' => '',
             'nationality' => '',
             'area' => '',
             'position' => '',
@@ -784,6 +1003,26 @@ class EmployeeService
             }
         }
 
+        $dailySalary = PreNominaService::DEFAULT_DAILY_SALARY;
+        $rawSalary = str_replace(['$', ',', ' '], '', $row['daily_salary']);
+        if ($rawSalary !== '') {
+            if (! is_numeric($rawSalary) || (float) $rawSalary <= 0) {
+                $errors[] = 'Salario diario inválido (debe ser un número mayor a 0).';
+            } else {
+                $dailySalary = round((float) $rawSalary, 2);
+            }
+        }
+
+        $overtimeRate = null;
+        $rawOvertime = str_replace(['$', ',', ' '], '', $row['overtime_rate']);
+        if ($rawOvertime !== '') {
+            if (! is_numeric($rawOvertime) || (float) $rawOvertime < 0) {
+                $errors[] = 'Tarifa de hora extra inválida (debe ser numérica).';
+            } elseif ((float) $rawOvertime > 0) {
+                $overtimeRate = round((float) $rawOvertime, 2);
+            }
+        }
+
         $sex = $this->normalizeSex($row['sex']);
         if ($row['sex'] !== '' && $sex === null) {
             $errors[] = 'Sexo no reconocido (usa Masculino, Femenino u Otro).';
@@ -830,6 +1069,8 @@ class EmployeeService
                 'curp' => $curp !== '' ? $curp : null,
                 'ssn' => $ssn !== '' ? $ssn : null,
                 'hire_date' => $hireDate,
+                'daily_salary' => $dailySalary,
+                'overtime_rate' => $overtimeRate,
                 'nationality_id' => $natId,
                 'area_id' => $areaId,
                 'position_id' => $positionId,

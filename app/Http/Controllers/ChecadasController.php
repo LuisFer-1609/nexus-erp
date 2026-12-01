@@ -32,14 +32,8 @@ class ChecadasController extends Controller
         $date = trim($request->string('date')->toString());
         $tz = (string) config('nexus_ai.report_timezone', 'America/Mexico_City');
 
-        $lastCheck = TimeCheck::query()
-            ->with('attendance')
-            ->where('user_id', $user->id)
-            ->orderByDesc('checked_at')
-            ->orderByDesc('id')
-            ->first();
-
-        $nextIsEntry = $lastCheck === null ? true : ! $lastCheck->is_entry;
+        $lastCheck = $sync->latestCheckFor($user);
+        $nextIsEntry = $sync->nextIsEntry($lastCheck);
 
         $query = TimeCheck::query()
             ->with('attendance')
@@ -123,14 +117,8 @@ class ChecadasController extends Controller
 
         /** @var array{check: TimeCheck, attendance: Attendance|null} $result */
         $result = DB::transaction(function () use ($user, $validated, $accuracy, $withinMargin, $sync): array {
-            $last = TimeCheck::query()
-                ->where('user_id', $user->id)
-                ->orderByDesc('checked_at')
-                ->orderByDesc('id')
-                ->lockForUpdate()
-                ->first();
-
-            $isEntry = $last === null ? true : ! $last->is_entry;
+            $last = $sync->latestCheckFor($user, lock: true);
+            $isEntry = $sync->nextIsEntry($last);
 
             $check = TimeCheck::query()->create([
                 'company_id' => $user->company_id,
@@ -162,6 +150,8 @@ class ChecadasController extends Controller
                 $extraNote = " ({$attendance->late_minutes} min de retardo)";
             } elseif (! $created->is_entry && (float) $attendance->overtime_hours > 0) {
                 $extraNote = ' ('.(float) $attendance->overtime_hours.' h extra)';
+            } elseif (! $created->is_entry && (int) $attendance->early_leave_minutes > 0) {
+                $extraNote = " (salida anticipada {$attendance->early_leave_minutes} min)";
             }
         }
 
@@ -288,6 +278,8 @@ class ChecadasController extends Controller
      *     status: string,
      *     status_label: string,
      *     late_minutes: int,
+     *     early_leave_minutes: int,
+     *     worked_seconds: int,
      *     overtime_hours: float,
      *     expected_check_in: string|null,
      *     expected_check_out: string|null
@@ -316,6 +308,8 @@ class ChecadasController extends Controller
                 'status' => (string) $attendance->status,
                 'status_label' => Attendance::statusLabel($attendance->status),
                 'late_minutes' => (int) $attendance->late_minutes,
+                'early_leave_minutes' => (int) ($attendance->early_leave_minutes ?? 0),
+                'worked_seconds' => (int) ($attendance->worked_seconds ?? 0),
                 'overtime_hours' => (float) $attendance->overtime_hours,
                 'expected_check_in' => $attendance->expected_check_in ? substr($attendance->expected_check_in, 0, 5) : null,
                 'expected_check_out' => $attendance->expected_check_out ? substr($attendance->expected_check_out, 0, 5) : null,

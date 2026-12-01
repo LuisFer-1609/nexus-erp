@@ -9,15 +9,21 @@ import {
     Trash2,
 } from '@lucide/vue';
 import { ElOption, ElSelect } from 'element-plus';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import NexusBadge from '@/components/nexus/NexusBadge.vue';
+import NexusCredentialsModal from '@/components/nexus/NexusCredentialsModal.vue';
 import NexusEmployeeCsvModal from '@/components/nexus/NexusEmployeeCsvModal.vue';
 import NexusEmployeeModal, {
+    type ActiveCompanyMeta,
     type EditableEmployee,
     type EmployeeCatalogs,
 } from '@/components/nexus/NexusEmployeeModal.vue';
 import NexusEmptyState from '@/components/nexus/NexusEmptyState.vue';
 import NexusPageHeader from '@/components/nexus/NexusPageHeader.vue';
+import {
+    downloadCredentialsTxt,
+    type GeneratedCredentials,
+} from '@/lib/credentialsExport';
 import { asistencias } from '@/routes/pre-nomina';
 import { destroy as destroyEmpleado } from '@/routes/pre-nomina/empleados';
 
@@ -32,6 +38,8 @@ type EmployeeRow = EditableEmployee & {
     frequency_name: string;
     nationality_name: string;
     schedule: string;
+    monthly_salary_estimate: number;
+    linked_account_email: string | null;
     attendance_stats: {
         attended: number;
         delays: number;
@@ -42,10 +50,12 @@ type EmployeeRow = EditableEmployee & {
 
 const props = withDefaults(
     defineProps<{
+        company?: ActiveCompanyMeta | null;
         employees?: EmployeeRow[];
         catalogs?: EmployeeCatalogs;
     }>(),
     {
+        company: null,
         employees: () => [],
         catalogs: () => ({
             areas: [],
@@ -65,6 +75,34 @@ const csvModalOpen = ref(false);
 const editingEmployee = ref<EditableEmployee | null>(null);
 const deletingEmployee = ref<EmployeeRow | null>(null);
 const deleteBusy = ref(false);
+const generatedCredentials = ref<GeneratedCredentials | null>(null);
+
+let stopFlashListener: (() => void) | null = null;
+
+onMounted(() => {
+    stopFlashListener = router.on('flash', (event) => {
+        const flash = (event as CustomEvent).detail?.flash;
+        const creds = flash?.generatedCredentials as
+            | GeneratedCredentials
+            | undefined;
+        if (!creds) {
+            return;
+        }
+        generatedCredentials.value = creds;
+        downloadCredentialsTxt(creds);
+    });
+});
+
+onBeforeUnmount(() => {
+    stopFlashListener?.();
+});
+
+const formatMoney = (value: number): string =>
+    value.toLocaleString('es-MX', {
+        style: 'currency',
+        currency: 'MXN',
+        minimumFractionDigits: 2,
+    });
 
 const filteredEmployees = computed(() =>
     props.employees.filter((emp) => {
@@ -274,6 +312,7 @@ const confirmDelete = (): void => {
                         <tr>
                             <th class="px-5 py-3">Empleado</th>
                             <th class="px-4 py-3">Área / puesto</th>
+                            <th class="px-4 py-3">Sueldo diario</th>
                             <th class="px-4 py-3">CURP / NSS</th>
                             <th class="px-4 py-3">Nómina / ingreso</th>
                             <th class="px-4 py-3">Asistencias / faltas</th>
@@ -304,6 +343,12 @@ const confirmDelete = (): void => {
                                             {{ employee.code || 'Sin clave' }} ·
                                             {{ employee.contact }}
                                         </p>
+                                        <p
+                                            v-if="employee.linked_account_email"
+                                            class="font-mono text-[10px] text-[#139b9e]"
+                                        >
+                                            {{ employee.linked_account_email }}
+                                        </p>
                                     </div>
                                 </div>
                             </td>
@@ -313,6 +358,20 @@ const confirmDelete = (): void => {
                                 </p>
                                 <p class="text-[11px] text-slate-500">
                                     {{ employee.role }}
+                                </p>
+                            </td>
+                            <td
+                                class="px-4 py-3.5 text-xs text-slate-700 tabular-nums"
+                            >
+                                <p class="font-semibold text-slate-900">
+                                    {{ formatMoney(employee.daily_salary) }}
+                                </p>
+                                <p class="text-[11px] text-slate-500">
+                                    ~{{
+                                        formatMoney(
+                                            employee.monthly_salary_estimate,
+                                        )
+                                    }}/mes
                                 </p>
                             </td>
                             <td
@@ -409,7 +468,13 @@ const confirmDelete = (): void => {
             :open="modalOpen"
             :employee="editingEmployee"
             :catalogs="catalogs"
+            :company="company"
             @close="modalOpen = false"
+        />
+
+        <NexusCredentialsModal
+            :credentials="generatedCredentials"
+            @close="generatedCredentials = null"
         />
 
         <NexusEmployeeCsvModal

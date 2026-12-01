@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { Sparkles, UserPlus, X } from '@lucide/vue';
+import { KeyRound, Sparkles, UserPlus, X } from '@lucide/vue';
 import { computed, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
 import NexusViewTransition from '@/components/nexus/NexusViewTransition.vue';
+import { buildAutoCompanyEmail } from '@/lib/credentialsExport';
 import {
     store as storeEmpleado,
     update as updateEmpleado,
@@ -32,6 +33,12 @@ export type EmployeeCatalogs = {
     roles: Array<{ id: number; name: string }>;
 };
 
+export type ActiveCompanyMeta = {
+    id: number;
+    name: string;
+    rfc: string;
+};
+
 export type EditableEmployee = {
     id: number;
     code: string;
@@ -42,6 +49,9 @@ export type EditableEmployee = {
     curp: string;
     ssn: string;
     hire_date: string;
+    daily_salary: number;
+    overtime_rate: number | null;
+    linked_account_email?: string | null;
     nationality_id: number;
     area_id: number;
     position_id: number;
@@ -50,11 +60,17 @@ export type EditableEmployee = {
     raw_status: string;
 };
 
-const props = defineProps<{
-    open: boolean;
-    employee: EditableEmployee | null;
-    catalogs: EmployeeCatalogs;
-}>();
+const props = withDefaults(
+    defineProps<{
+        open: boolean;
+        employee: EditableEmployee | null;
+        catalogs: EmployeeCatalogs;
+        company?: ActiveCompanyMeta | null;
+    }>(),
+    {
+        company: null,
+    },
+);
 
 const emit = defineEmits<{
     close: [];
@@ -93,12 +109,19 @@ const form = useForm({
     curp: '',
     ssn: '',
     hire_date: new Date().toISOString().slice(0, 10),
+    daily_salary: 500 as number | string,
+    overtime_rate: '' as number | string,
     nationality_id: '' as number | '',
     area_id: '' as number | '',
     position_id: '' as number | '',
     payroll_frequency_id: '' as number | '',
     role_id: 4,
     status: 'activo',
+    create_account: false,
+    email_company_name: '',
+    account_email: '',
+    account_auto_email: true,
+    account_role_id: 4,
 });
 
 const availablePositions = computed(() => {
@@ -113,6 +136,61 @@ const availablePositions = computed(() => {
     return areaMatches.length > 0 ? areaMatches : props.catalogs.positions;
 });
 
+const selectedPositionName = computed(() => {
+    const pos = props.catalogs.positions.find(
+        (p) => p.id === Number(form.position_id),
+    );
+
+    return pos?.name ?? '';
+});
+
+const numericDailySalary = computed(() => {
+    const val = Number(form.daily_salary);
+
+    return Number.isFinite(val) && val > 0 ? val : 0;
+});
+
+const suggestedOvertimeRate = computed(() =>
+    numericDailySalary.value > 0
+        ? ((numericDailySalary.value / 8) * 2).toFixed(2)
+        : '125.00',
+);
+
+const estimatedMonthlySalary = computed(() =>
+    numericDailySalary.value > 0
+        ? (numericDailySalary.value * 30).toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+          })
+        : '0.00',
+);
+
+const generatedAccountEmail = computed(() =>
+    buildAutoCompanyEmail(
+        form.first_name,
+        selectedPositionName.value,
+        form.email_company_name || props.company?.name || 'empresa',
+    ),
+);
+
+const canCreateAccount = computed(
+    () => !props.employee || !props.employee.linked_account_email,
+);
+
+watch(
+    [
+        () => form.account_auto_email,
+        () => form.first_name,
+        () => selectedPositionName.value,
+        () => form.email_company_name,
+    ],
+    () => {
+        if (form.account_auto_email) {
+            form.account_email = generatedAccountEmail.value;
+        }
+    },
+);
+
 watch(
     () => [props.open, props.employee] as const,
     ([isOpen, emp]) => {
@@ -120,6 +198,8 @@ watch(
             return;
         }
         form.clearErrors();
+        const companyName = props.company?.name ?? '';
+
         if (emp) {
             form.first_name = emp.first_name;
             form.last_name = emp.last_name;
@@ -130,12 +210,26 @@ watch(
             form.ssn = emp.ssn;
             form.hire_date =
                 emp.hire_date || new Date().toISOString().slice(0, 10);
+            form.daily_salary = emp.daily_salary ?? 500;
+            form.overtime_rate =
+                emp.overtime_rate !== null && emp.overtime_rate !== undefined
+                    ? emp.overtime_rate
+                    : '';
             form.nationality_id = emp.nationality_id;
             form.area_id = emp.area_id;
             form.position_id = emp.position_id;
             form.payroll_frequency_id = emp.payroll_frequency_id;
             form.role_id = emp.role_id || defaultRoleId();
             form.status = emp.raw_status || 'activo';
+            form.create_account = false;
+            form.email_company_name = companyName;
+            form.account_auto_email = true;
+            form.account_role_id = emp.role_id || defaultRoleId();
+            form.account_email = buildAutoCompanyEmail(
+                emp.first_name,
+                selectedPositionName.value,
+                companyName || 'empresa',
+            );
         } else {
             form.first_name = '';
             form.last_name = '';
@@ -145,6 +239,8 @@ watch(
             form.curp = '';
             form.ssn = '';
             form.hire_date = new Date().toISOString().slice(0, 10);
+            form.daily_salary = 500;
+            form.overtime_rate = '';
             form.nationality_id = defaultNationalityId();
             form.area_id = props.catalogs.areas[0]?.id ?? '';
             const firstPos = props.catalogs.positions.find(
@@ -155,6 +251,11 @@ watch(
             form.payroll_frequency_id = defaultFrequencyId();
             form.role_id = defaultRoleId();
             form.status = 'activo';
+            form.create_account = false;
+            form.email_company_name = companyName;
+            form.account_auto_email = true;
+            form.account_role_id = defaultRoleId();
+            form.account_email = '';
         }
     },
 );
@@ -236,6 +337,13 @@ const submit = (): void => {
         ...form.data(),
         curp: form.curp.trim().toUpperCase(),
         code: form.code.trim().toUpperCase(),
+        daily_salary:
+            form.daily_salary === '' ? null : Number(form.daily_salary),
+        overtime_rate:
+            form.overtime_rate === '' || Number(form.overtime_rate) <= 0
+                ? null
+                : Number(form.overtime_rate),
+        account_email: form.account_auto_email ? '' : form.account_email.trim(),
     };
 
     form.transform(() => payload);
@@ -295,8 +403,8 @@ const submit = (): void => {
                                         }}
                                     </h3>
                                     <p class="text-xs text-slate-500">
-                                        Datos personales y asignación laboral
-                                        desde catálogos
+                                        Datos personales, sueldo y cuenta de
+                                        acceso vinculada
                                     </p>
                                 </div>
                             </div>
@@ -494,7 +602,7 @@ const submit = (): void => {
                                     <p
                                         class="text-[11px] font-semibold tracking-wider text-slate-500 uppercase"
                                     >
-                                        Datos laborales y nómina
+                                        Datos laborales, sueldo y nómina
                                     </p>
                                     <div class="grid gap-4 sm:grid-cols-2">
                                         <div>
@@ -532,6 +640,72 @@ const submit = (): void => {
                                             <InputError
                                                 class="mt-1"
                                                 :message="form.errors.hire_date"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label
+                                                class="block text-xs font-semibold text-slate-700"
+                                                >Salario diario (MXN)
+                                                <span class="text-red-600"
+                                                    >*</span
+                                                >
+                                                <input
+                                                    v-model="form.daily_salary"
+                                                    type="number"
+                                                    required
+                                                    min="1"
+                                                    max="999999.99"
+                                                    step="0.01"
+                                                    placeholder="Ej. 650.00"
+                                                    class="mt-1.5 block h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm font-normal outline-none focus:border-[#23c6c8]"
+                                                />
+                                            </label>
+                                            <p
+                                                class="mt-1 text-[11px] text-slate-500"
+                                            >
+                                                Mensual estimado (30 días):
+                                                <strong
+                                                    class="font-semibold text-slate-700"
+                                                    >${{
+                                                        estimatedMonthlySalary
+                                                    }}
+                                                    MXN</strong
+                                                >
+                                            </p>
+                                            <InputError
+                                                class="mt-1"
+                                                :message="
+                                                    form.errors.daily_salary
+                                                "
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label
+                                                class="block text-xs font-semibold text-slate-700"
+                                                >Tarifa hora extra (MXN/h)
+                                                <input
+                                                    v-model="form.overtime_rate"
+                                                    type="number"
+                                                    min="0"
+                                                    max="999999.99"
+                                                    step="0.01"
+                                                    :placeholder="`Auto ($${suggestedOvertimeRate}/h)`"
+                                                    class="mt-1.5 block h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm font-normal outline-none focus:border-[#23c6c8]"
+                                                />
+                                            </label>
+                                            <p
+                                                class="mt-1 text-[11px] text-slate-500"
+                                            >
+                                                Opcional. Vacío calcula hora
+                                                doble automática.
+                                            </p>
+                                            <InputError
+                                                class="mt-1"
+                                                :message="
+                                                    form.errors.overtime_rate
+                                                "
                                             />
                                         </div>
 
@@ -652,6 +826,155 @@ const submit = (): void => {
                                         </div>
                                     </div>
                                 </div>
+
+                                <div
+                                    class="space-y-3 border-t border-slate-100 pt-5"
+                                >
+                                    <p
+                                        class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase"
+                                    >
+                                        <KeyRound
+                                            class="size-3.5 text-[#139b9e]"
+                                        />
+                                        Cuenta de acceso al sistema y checador
+                                    </p>
+
+                                    <div
+                                        v-if="employee?.linked_account_email"
+                                        class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-800"
+                                    >
+                                        Este empleado ya cuenta con acceso
+                                        vinculado:
+                                        <strong class="font-mono">{{
+                                            employee.linked_account_email
+                                        }}</strong>
+                                    </div>
+
+                                    <template v-else-if="canCreateAccount">
+                                        <label
+                                            class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-cyan-200 bg-cyan-50/50 p-3 text-xs text-slate-700"
+                                        >
+                                            <input
+                                                v-model="form.create_account"
+                                                type="checkbox"
+                                                class="mt-0.5 rounded border-slate-300 text-[#139b9e]"
+                                            />
+                                            <span>
+                                                <strong
+                                                    class="font-semibold text-slate-900"
+                                                >
+                                                    Crear usuario vinculado y
+                                                    descargar credenciales (.txt)
+                                                </strong>
+                                                <br />
+                                                Genera correo
+                                                <code>primernombre.puesto@empresa.com</code>,
+                                                contraseña segura e incluye el
+                                                RFC de la empresa para iniciar
+                                                sesión y checar de inmediato.
+                                            </span>
+                                        </label>
+                                        <InputError
+                                            :message="
+                                                form.errors.create_account
+                                            "
+                                        />
+
+                                        <div
+                                            v-if="form.create_account"
+                                            class="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2"
+                                        >
+                                            <div>
+                                                <label
+                                                    class="block text-xs font-semibold text-slate-700"
+                                                    >Nombre de empresa (@correo)
+                                                    <input
+                                                        v-model="
+                                                            form.email_company_name
+                                                        "
+                                                        type="text"
+                                                        maxlength="120"
+                                                        placeholder="Ej. Mi Empresa"
+                                                        class="mt-1.5 block h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-normal outline-none focus:border-[#23c6c8]"
+                                                    />
+                                                </label>
+                                                <p
+                                                    v-if="company?.rfc"
+                                                    class="mt-1 text-[11px] text-slate-500"
+                                                >
+                                                    RFC incluido en .txt:
+                                                    <strong
+                                                        class="font-mono text-slate-700"
+                                                        >{{
+                                                            company.rfc
+                                                        }}</strong
+                                                    >
+                                                </p>
+                                            </div>
+
+                                            <div>
+                                                <label
+                                                    class="block text-xs font-semibold text-slate-700"
+                                                    >Rol de acceso
+                                                    <select
+                                                        v-model="
+                                                            form.account_role_id
+                                                        "
+                                                        class="mt-1.5 block h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-normal outline-none focus:border-[#23c6c8]"
+                                                    >
+                                                        <option
+                                                            v-for="role in catalogs.roles"
+                                                            :key="role.id"
+                                                            :value="role.id"
+                                                        >
+                                                            {{ role.name }}
+                                                        </option>
+                                                    </select>
+                                                </label>
+                                            </div>
+
+                                            <div class="sm:col-span-2">
+                                                <div
+                                                    class="mb-1 flex items-center justify-between gap-2"
+                                                >
+                                                    <span
+                                                        class="text-xs font-semibold text-slate-700"
+                                                    >
+                                                        Correo generado
+                                                    </span>
+                                                    <label
+                                                        class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#139b9e]"
+                                                    >
+                                                        <input
+                                                            v-model="
+                                                                form.account_auto_email
+                                                            "
+                                                            type="checkbox"
+                                                            class="rounded border-slate-300"
+                                                        />
+                                                        Automático
+                                                    </label>
+                                                </div>
+                                                <input
+                                                    v-model="form.account_email"
+                                                    type="email"
+                                                    :readonly="
+                                                        form.account_auto_email
+                                                    "
+                                                    placeholder="primernombre.puesto@empresa.com"
+                                                    class="block h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs outline-none read-only:bg-slate-100 read-only:text-slate-700 focus:border-[#23c6c8]"
+                                                />
+                                                <InputError
+                                                    class="mt-1"
+                                                    :message="
+                                                        form.errors
+                                                            .account_email
+                                                    "
+                                                />
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
                             </div>
 
                             <div
@@ -685,7 +1008,9 @@ const submit = (): void => {
                                                 ? 'Guardando...'
                                                 : employee
                                                   ? 'Guardar cambios'
-                                                  : 'Registrar empleado'
+                                                  : form.create_account
+                                                    ? 'Registrar y generar .txt'
+                                                    : 'Registrar empleado'
                                         }}
                                     </button>
                                 </div>
