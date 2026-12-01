@@ -178,6 +178,24 @@ const canCreateAccount = computed(
 );
 
 watch(
+    () => form.role_id,
+    (nextRoleId) => {
+        if (nextRoleId) {
+            form.account_role_id = Number(nextRoleId);
+        }
+    },
+);
+
+watch(
+    () => form.account_role_id,
+    (nextAccountRoleId) => {
+        if (nextAccountRoleId) {
+            form.role_id = Number(nextAccountRoleId);
+        }
+    },
+);
+
+watch(
     [
         () => form.account_auto_email,
         () => form.first_name,
@@ -800,6 +818,41 @@ const submit = (): void => {
                                                     form.errors
                                                         .payroll_frequency_id
                                                 "
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label
+                                                class="block text-xs font-semibold text-slate-700"
+                                                >Rol en el sistema
+                                                <span class="text-red-600"
+                                                    >*</span
+                                                >
+                                                <select
+                                                    v-model="form.role_id"
+                                                    required
+                                                    class="mt-1.5 block h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal outline-none focus:border-[#23c6c8]"
+                                                >
+                                                    <option
+                                                        v-for="role in catalogs.roles"
+                                                        :key="role.id"
+                                                        :value="role.id"
+                                                    >
+                                                        {{ role.name }}
+                                                    </option>
+                                                </select>
+                                            </label>
+                                            <p
+                                                class="mt-1 text-[11px] text-slate-500"
+                                            >
+                                                Define permisos (ej.
+                                                Administrador / RH acceden a
+                                                Pre-nómina; General solo
+                                                Dashboard y Checador).
+                                            </p>
+                                            <InputError
+                                                class="mt-1"
+                                                :message="form.errors.role_id"
                                             />
                                         </div>
 

@@ -343,16 +343,24 @@ class EmployeeService
         return DB::transaction(function () use ($actorId, $employee, $data, $input): Employee {
             $status = (string) ($data['status'] ?? $employee->status);
             $user = $employee->user;
+            $roleId = (int) ($data['role_id'] ?? $user->getAttribute(NexusUser::ROLE_ID) ?? self::ROLE_GENERAL);
+            $roleName = (string) (Role::query()->whereKey($roleId)->value(Role::NAME) ?? '');
 
             $user->fill([
-                NexusUser::ROLE_ID => (int) ($data['role_id'] ?? $user->getAttribute(NexusUser::ROLE_ID) ?? self::ROLE_GENERAL),
+                NexusUser::ROLE_ID => $roleId,
                 NexusUser::NAME => $data['first_name'],
                 NexusUser::LAST_NAME => $data['last_name'],
                 NexusUser::PHONE => $data['phone'] ?? null,
                 NexusUser::IS_ACTIVE => $status === 'activo',
+                NexusUser::IS_ADMIN => $roleName === 'Administrador',
                 NexusUser::UPDATED_USER_ID => $actorId,
             ]);
             $user->save();
+
+            // Sincronizar también el rol en la cuenta de acceso vinculada (`auth_users`), si existe.
+            User::query()
+                ->where(User::EMPLOYEE_ID, $employee->id)
+                ->update(['role_id' => $roleId]);
 
             $code = trim((string) ($data['code'] ?? ''));
             $salaryPayload = [];

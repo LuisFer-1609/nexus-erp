@@ -32,6 +32,7 @@ type EmployeeRow = EditableEmployee & {
     name: string;
     area: string;
     role: string;
+    role_name?: string;
     contact: string;
     date: string;
     status: string;
@@ -348,6 +349,7 @@ const confirmDelete = (): void => {
                                             class="font-mono text-[10px] text-[#139b9e]"
                                         >
                                             {{ employee.linked_account_email }}
+                                            · {{ employee.role_name }}
                                         </p>
                                     </div>
                                 </div>
