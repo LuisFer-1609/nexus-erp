@@ -18,7 +18,10 @@ $requiresMysql = fn (): bool => ! in_array(DB::connection()->getDriverName(), ['
 function createCompanyUser(?int $companyId = 1): User
 {
     $user = User::factory()->create();
-    $user->forceFill([User::COMPANY_ID => $companyId])->save();
+    $user->forceFill([
+        User::COMPANY_ID => $companyId,
+        'role_id' => DB::table('roles')->where('name', 'Administrador')->value('id'),
+    ])->save();
 
     return $user;
 }
@@ -194,7 +197,7 @@ test('importación csv marca errores en vista previa e importa solo los registro
     $csv = implode("\n", [
         'codigo,nombre,apellidos,telefono,sexo,curp,nss,fecha_ingreso,nacionalidad,area,puesto,frecuencia_nomina,estado',
         "EMP-CSV1,Diego,Vargas,8711112233,Masculino,VADI900101HNLNPR01,11122233344,2026-11-05,{$nat->nationality},{$area->code},{$position->code},{$freq->code},activo",
-        "EMP-CSV2,,Sin Nombre,8710000000,Masculino,CURP_MALA,abc,2026-11-05,NoExiste,NOAREA,NOPOS,NOFREQ,activo",
+        'EMP-CSV2,,Sin Nombre,8710000000,Masculino,CURP_MALA,abc,2026-11-05,NoExiste,NOAREA,NOPOS,NOFREQ,activo',
     ]);
 
     $file = UploadedFile::fake()->createWithContent('empleados.csv', $csv);

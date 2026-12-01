@@ -71,10 +71,7 @@ withDefaults(
                         <NexusSkeleton className="h-3.5 w-16" />
                         <NexusSkeleton className="h-3.5 w-12" />
                         <NexusSkeleton className="h-3.5 w-16" />
-                        <NexusSkeleton
-                            className="h-6 w-16"
-                            rounded="full"
-                        />
+                        <NexusSkeleton className="h-6 w-16" rounded="full" />
                     </div>
                 </div>
             </div>

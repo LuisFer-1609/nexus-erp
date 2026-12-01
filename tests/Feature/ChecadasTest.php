@@ -17,8 +17,45 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 $requiresMysql = fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
 
-test('si no hay checadas previas la primera se marca como entrada y las siguientes alternan el booleano', function () {
+/** Cuenta de la empresa 1 con rol y, si se indica, vinculada a un empleado. */
+function checadasAccount(?int $employeeId = null): User
+{
     $user = User::factory()->create();
+    $user->forceFill([
+        User::COMPANY_ID => 1,
+        'role_id' => DB::table('roles')->where('name', 'Administrador')->value('id'),
+        User::EMPLOYEE_ID => $employeeId,
+    ])->save();
+
+    return $user->fresh();
+}
+
+/** Empleado activo de la empresa 1, necesario para poder checar. */
+function checadasEmployee(): Employee
+{
+    $nexusUser = NexusUser::query()->create([
+        NexusUser::COMPANY_ID => 1,
+        NexusUser::ROLE_ID => 4,
+        NexusUser::NICKNAME => 'checadas.base',
+        NexusUser::NAME => 'Empleado',
+        NexusUser::PASSWD => Hash::make('secret'),
+        NexusUser::IS_ACTIVE => true,
+        NexusUser::IS_ADMIN => false,
+    ]);
+
+    return Employee::query()->create([
+        Employee::ID_USER => $nexusUser->id,
+        Employee::NATIONALITY_ID => Nationality::query()->firstOrFail()->id,
+        Employee::PAYROLL_FREQUENCY_ID => PayrollFrequency::query()->firstOrFail()->id,
+        Employee::AREA_ID => Area::query()->where(Area::COMPANY_ID, 1)->firstOrFail()->id,
+        Employee::POSITION_ID => Position::query()->where(Position::COMPANY_ID, 1)->firstOrFail()->id,
+        Employee::CODE => 'EMP-BASE',
+        Employee::STATUS => 'activo',
+    ]);
+}
+
+test('si no hay checadas previas la primera se marca como entrada y las siguientes alternan el booleano', function () {
+    $user = checadasAccount(checadasEmployee()->id);
     $this->actingAs($user);
 
     // 1. Primera checada -> Entrada (is_entry = true), dentro de 20m
@@ -58,7 +95,7 @@ test('si no hay checadas previas la primera se marca como entrada y las siguient
 })->skip($requiresMysql, 'Requiere MySQL/MariaDB.');
 
 test('la vista de checadas y el acceso directo del dashboard reflejan el siguiente estado', function () {
-    $user = User::factory()->create();
+    $user = checadasAccount(checadasEmployee()->id);
     $this->actingAs($user);
 
     $this->get(route('dashboard'))
@@ -124,15 +161,18 @@ test('vincular empleado registra entrada y salida en attendances con retardos y 
         WorkSchedule::VALID_FROM => '2026-11-01',
     ]);
 
-    $user = User::factory()->create();
-    $user->forceFill([User::COMPANY_ID => 1])->save();
+    $user = checadasAccount();
     $this->actingAs($user);
 
     $this->post(route('checadas.link-employee'), [
+        'user_id' => $user->id,
         'employee_id' => $employee->id,
     ])->assertRedirect();
 
     expect($user->fresh()?->employee_id)->toBe($employee->id);
+
+    // En la aplicación cada petición vuelve a cargar al usuario; aquí se hace a mano.
+    $this->actingAs($user->fresh());
 
     // Entrada a las 09:20 -> 20 min de retardo
     $this->post(route('checadas.store'), [

@@ -268,7 +268,7 @@ class ChecadasController extends Controller
             ->values()
             ->all();
 
-        return [$employees, $accounts];
+        return [array_values($employees), array_values($accounts)];
     }
 
     /**

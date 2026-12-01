@@ -74,7 +74,13 @@ export function recalculateEmployeeRow(
     overrides?: Partial<
         Pick<
             PayrollRow,
-            'days' | 'delays' | 'absences' | 'extra' | 'status' | 'perceptions' | 'deductions'
+            | 'days'
+            | 'delays'
+            | 'absences'
+            | 'extra'
+            | 'status'
+            | 'perceptions'
+            | 'deductions'
         >
     > & {
         bonus?: number;
@@ -89,9 +95,14 @@ export function recalculateEmployeeRow(
     const extra = Math.max(0, Number(overrides?.extra ?? row.extra));
 
     const bonus = Number(overrides?.bonus ?? row.concepts?.bonus ?? 0);
-    const customPerceptions = Number(overrides?.customPerceptions ?? row.concepts?.customPerceptions ?? 0);
-    const customDeductions = Number(overrides?.customDeductions ?? row.concepts?.customDeductions ?? 0);
-    const adjustmentReason = overrides?.adjustmentReason ?? row.concepts?.adjustmentReason ?? '';
+    const customPerceptions = Number(
+        overrides?.customPerceptions ?? row.concepts?.customPerceptions ?? 0,
+    );
+    const customDeductions = Number(
+        overrides?.customDeductions ?? row.concepts?.customDeductions ?? 0,
+    );
+    const adjustmentReason =
+        overrides?.adjustmentReason ?? row.concepts?.adjustmentReason ?? '';
 
     const salary = Math.round(days * row.dailyRate);
     const overtime = Math.round(extra * row.hourlyOvertimeRate);
@@ -197,11 +208,17 @@ export function exportPayrollToCsv(
             String(r.absences),
             String(r.extra),
             formatCurrency(r.concepts?.salary ?? r.days * r.dailyRate),
-            formatCurrency(r.concepts?.overtime ?? r.extra * r.hourlyOvertimeRate),
-            formatCurrency((r.concepts?.bonus ?? 0) + (r.concepts?.customPerceptions ?? 0)),
+            formatCurrency(
+                r.concepts?.overtime ?? r.extra * r.hourlyOvertimeRate,
+            ),
+            formatCurrency(
+                (r.concepts?.bonus ?? 0) + (r.concepts?.customPerceptions ?? 0),
+            ),
             formatCurrency(r.perceptions),
             formatCurrency(r.concepts?.delaysPenalty ?? r.delays * 50),
-            formatCurrency(r.concepts?.absencesPenalty ?? r.absences * r.dailyRate),
+            formatCurrency(
+                r.concepts?.absencesPenalty ?? r.absences * r.dailyRate,
+            ),
             formatCurrency(r.imss ?? r.concepts?.imss ?? 0),
             formatCurrency(r.isr ?? r.concepts?.isr ?? 0),
             formatCurrency(r.concepts?.customDeductions ?? 0),
@@ -243,16 +260,24 @@ export function exportBankDispersionLayout(
     if (bank === 'BBVA') {
         fileName = `DISPERSION_BBVA_${periodCode}_${today}.txt`;
         const lines = rows.map((r, idx) => {
-            const clabe = r.clabe || `0121800${String(1000000000 + (r.employeeId ?? idx)).slice(0, 11)}`;
+            const clabe =
+                r.clabe ||
+                `0121800${String(1000000000 + (r.employeeId ?? idx)).slice(0, 11)}`;
             const amount = r.net.toFixed(2).padStart(13, '0');
-            const cleanName = r.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').padEnd(30, ' ').slice(0, 30);
+            const cleanName = r.name
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .padEnd(30, ' ')
+                .slice(0, 30);
             return `001${clabe}${amount}${cleanName}NOMINA NEXUS`;
         });
         fileContent = lines.join('\r\n');
     } else if (bank === 'Banorte') {
         fileName = `DISPERSION_BANORTE_${periodCode}_${today}.txt`;
         const lines = rows.map((r, idx) => {
-            const account = r.accountNumber || `0${String(200000000 + (r.employeeId ?? idx)).slice(0, 9)}`;
+            const account =
+                r.accountNumber ||
+                `0${String(200000000 + (r.employeeId ?? idx)).slice(0, 9)}`;
             const amount = r.net.toFixed(2);
             return `01,${account},${amount},PAGO NOMINA NEXUS,${r.name}`;
         });
@@ -260,7 +285,9 @@ export function exportBankDispersionLayout(
     } else {
         fileName = `DISPERSION_SANTANDER_${periodCode}_${today}.txt`;
         const lines = rows.map((r, idx) => {
-            const clabe = r.clabe || `0141800${String(1000000000 + (r.employeeId ?? idx)).slice(0, 11)}`;
+            const clabe =
+                r.clabe ||
+                `0141800${String(1000000000 + (r.employeeId ?? idx)).slice(0, 11)}`;
             const amount = r.net.toFixed(2);
             return `SAN|${clabe}|${amount}|MXN|NOMINA|${r.name}`;
         });
@@ -277,7 +304,11 @@ function slugify(text: string): string {
         .replace(/^-|-$/g, '');
 }
 
-function triggerFileDownload(content: string, filename: string, mime: string): void {
+function triggerFileDownload(
+    content: string,
+    filename: string,
+    mime: string,
+): void {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
