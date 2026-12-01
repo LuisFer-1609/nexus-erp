@@ -135,7 +135,8 @@ const handleSave = (): void => {
                                         Ajuste Manual por Concepto
                                     </h3>
                                     <p class="text-xs text-slate-500">
-                                        Modifica incidencias y montos de pre-nómina
+                                        Modifica incidencias y montos de
+                                        pre-nómina
                                     </p>
                                 </div>
                             </div>
@@ -164,27 +165,40 @@ const handleSave = (): void => {
                                         {{ employee.initials ?? 'EM' }}
                                     </div>
                                     <div>
-                                        <p class="font-semibold text-slate-900 text-sm">
+                                        <p
+                                            class="text-sm font-semibold text-slate-900"
+                                        >
                                             {{ employee.name }}
                                         </p>
                                         <p class="text-[11px] text-slate-500">
-                                            {{ employee.area ?? 'General' }} • Salario Diario: {{ formatCurrency(employee.dailyRate) }}
+                                            {{ employee.area ?? 'General' }} •
+                                            Salario Diario:
+                                            {{
+                                                formatCurrency(
+                                                    employee.dailyRate,
+                                                )
+                                            }}
                                         </p>
                                     </div>
                                 </div>
-                                <NexusBadge :tone="previewRow.tone">
-                                    {{ previewRow.status }}
-                                </NexusBadge>
+                                <NexusBadge
+                                    :tone="previewRow.tone"
+                                    :label="previewRow.status"
+                                />
                             </div>
 
                             <!-- Sección 1: Asistencias e Incidencias Base -->
                             <div class="space-y-3">
-                                <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                <h4
+                                    class="text-[11px] font-bold tracking-wider text-slate-400 uppercase"
+                                >
                                     1. Asistencias e Incidencias
                                 </h4>
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label class="mb-1 block font-medium text-slate-700">
+                                        <label
+                                            class="mb-1 block font-medium text-slate-700"
+                                        >
                                             Días trabajados
                                         </label>
                                         <input
@@ -192,11 +206,13 @@ const handleSave = (): void => {
                                             type="number"
                                             min="0"
                                             max="31"
-                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label class="mb-1 block font-medium text-slate-700">
+                                        <label
+                                            class="mb-1 block font-medium text-slate-700"
+                                        >
                                             Horas extra
                                         </label>
                                         <input
@@ -204,162 +220,306 @@ const handleSave = (): void => {
                                             type="number"
                                             step="0.5"
                                             min="0"
-                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label class="mb-1 block font-medium text-slate-700">
+                                        <label
+                                            class="mb-1 block font-medium text-slate-700"
+                                        >
                                             Retardos registrados
                                         </label>
                                         <input
                                             v-model.number="delays"
                                             type="number"
                                             min="0"
-                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                         />
-                                        <span class="text-[10px] text-slate-400">$50 MXN sanción c/u</span>
+                                        <span class="text-[10px] text-slate-400"
+                                            >$50 MXN sanción c/u</span
+                                        >
                                     </div>
                                     <div>
-                                        <label class="mb-1 block font-medium text-slate-700">
+                                        <label
+                                            class="mb-1 block font-medium text-slate-700"
+                                        >
                                             Faltas injustificadas
                                         </label>
                                         <input
                                             v-model.number="absences"
                                             type="number"
                                             min="0"
-                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                         />
-                                        <span class="text-[10px] text-slate-400">Descuento de día completo</span>
+                                        <span class="text-[10px] text-slate-400"
+                                            >Descuento de día completo</span
+                                        >
                                     </div>
                                 </div>
                             </div>
 
                             <!-- Sección 2: Ajuste Manual de Conceptos Financieros -->
                             <div class="space-y-3">
-                                <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                <h4
+                                    class="text-[11px] font-bold tracking-wider text-slate-400 uppercase"
+                                >
                                     2. Conceptos Extras y Ajustes Manuales
                                 </h4>
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label class="mb-1 block font-medium text-emerald-800 flex items-center gap-1">
-                                            <TrendingUp class="size-3.5 text-emerald-600" />
+                                        <label
+                                            class="mb-1 block flex items-center gap-1 font-medium text-emerald-800"
+                                        >
+                                            <TrendingUp
+                                                class="size-3.5 text-emerald-600"
+                                            />
                                             Bono de Desempeño
                                         </label>
                                         <div class="relative">
-                                            <span class="absolute left-3 top-2 text-slate-400">$</span>
+                                            <span
+                                                class="absolute top-2 left-3 text-slate-400"
+                                                >$</span
+                                            >
                                             <input
                                                 v-model.number="bonus"
                                                 type="number"
                                                 min="0"
-                                                class="w-full rounded-lg border border-slate-200 pl-7 pr-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                                class="w-full rounded-lg border border-slate-200 py-2 pr-3 pl-7 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                             />
                                         </div>
                                     </div>
                                     <div>
-                                        <label class="mb-1 block font-medium text-emerald-800 flex items-center gap-1">
-                                            <DollarSign class="size-3.5 text-emerald-600" />
+                                        <label
+                                            class="mb-1 block flex items-center gap-1 font-medium text-emerald-800"
+                                        >
+                                            <DollarSign
+                                                class="size-3.5 text-emerald-600"
+                                            />
                                             Percepciones Extras
                                         </label>
                                         <div class="relative">
-                                            <span class="absolute left-3 top-2 text-slate-400">$</span>
+                                            <span
+                                                class="absolute top-2 left-3 text-slate-400"
+                                                >$</span
+                                            >
                                             <input
-                                                v-model.number="customPerceptions"
+                                                v-model.number="
+                                                    customPerceptions
+                                                "
                                                 type="number"
                                                 min="0"
                                                 placeholder="0"
-                                                class="w-full rounded-lg border border-slate-200 pl-7 pr-3 py-2 text-sm text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                                class="w-full rounded-lg border border-slate-200 py-2 pr-3 pl-7 text-sm text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                             />
                                         </div>
                                     </div>
                                 </div>
 
                                 <div>
-                                    <label class="mb-1 block font-medium text-rose-800 flex items-center gap-1">
-                                        <TrendingDown class="size-3.5 text-rose-600" />
+                                    <label
+                                        class="mb-1 block flex items-center gap-1 font-medium text-rose-800"
+                                    >
+                                        <TrendingDown
+                                            class="size-3.5 text-rose-600"
+                                        />
                                         Deducciones Extras Manuales
                                     </label>
                                     <div class="relative">
-                                        <span class="absolute left-3 top-2 text-slate-400">$</span>
+                                        <span
+                                            class="absolute top-2 left-3 text-slate-400"
+                                            >$</span
+                                        >
                                         <input
                                             v-model.number="customDeductions"
                                             type="number"
                                             min="0"
                                             placeholder="0"
-                                            class="w-full rounded-lg border border-slate-200 pl-7 pr-3 py-2 text-sm text-slate-800 focus:border-rose-400 focus:outline-none focus:ring-1 focus:ring-rose-400"
+                                            class="w-full rounded-lg border border-slate-200 py-2 pr-3 pl-7 text-sm text-slate-800 focus:border-rose-400 focus:ring-1 focus:ring-rose-400 focus:outline-none"
                                         />
                                     </div>
-                                    <span class="text-[10px] text-slate-400">Préstamos, anticipos o cargos administrativos</span>
+                                    <span class="text-[10px] text-slate-400"
+                                        >Préstamos, anticipos o cargos
+                                        administrativos</span
+                                    >
                                 </div>
 
                                 <div>
-                                    <label class="mb-1 block font-medium text-slate-700">
+                                    <label
+                                        class="mb-1 block font-medium text-slate-700"
+                                    >
                                         Motivo del ajuste / Observaciones
                                     </label>
                                     <textarea
                                         v-model="adjustmentReason"
                                         rows="2"
                                         placeholder="Ej. Se autoriza compensación de transporte o corrección de chequeo..."
-                                        class="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#23c6c8] focus:outline-none focus:ring-1 focus:ring-[#23c6c8]"
+                                        class="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#23c6c8] focus:ring-1 focus:ring-[#23c6c8] focus:outline-none"
                                     ></textarea>
                                 </div>
                             </div>
 
                             <!-- Sección 3: Resumen del Cálculo en Vivo -->
-                            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-                                <h4 class="font-semibold text-slate-800 flex items-center gap-1.5 text-xs">
+                            <div
+                                class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4"
+                            >
+                                <h4
+                                    class="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+                                >
                                     <Info class="size-3.5 text-[#139b9e]" />
                                     Desglose de cálculo en vivo
                                 </h4>
-                                <div class="space-y-1.5 border-t border-slate-200 pt-2 text-slate-600 text-[11px]">
+                                <div
+                                    class="space-y-1.5 border-t border-slate-200 pt-2 text-[11px] text-slate-600"
+                                >
                                     <div class="flex justify-between">
-                                        <span>Sueldo Base ({{ days }} días):</span>
-                                        <span class="font-medium text-slate-900">{{ formatCurrency(previewRow.concepts?.salary ?? 0) }}</span>
+                                        <span
+                                            >Sueldo Base ({{
+                                                days
+                                            }}
+                                            días):</span
+                                        >
+                                        <span
+                                            class="font-medium text-slate-900"
+                                            >{{
+                                                formatCurrency(
+                                                    previewRow.concepts
+                                                        ?.salary ?? 0,
+                                                )
+                                            }}</span
+                                        >
                                     </div>
                                     <div class="flex justify-between">
                                         <span>Horas Extra ({{ extra }}h):</span>
-                                        <span class="font-medium text-slate-900">+{{ formatCurrency(previewRow.concepts?.overtime ?? 0) }}</span>
+                                        <span class="font-medium text-slate-900"
+                                            >+{{
+                                                formatCurrency(
+                                                    previewRow.concepts
+                                                        ?.overtime ?? 0,
+                                                )
+                                            }}</span
+                                        >
                                     </div>
-                                    <div v-if="bonus > 0" class="flex justify-between text-emerald-700">
+                                    <div
+                                        v-if="bonus > 0"
+                                        class="flex justify-between text-emerald-700"
+                                    >
                                         <span>Bono de Desempeño:</span>
-                                        <span class="font-medium">+{{ formatCurrency(bonus) }}</span>
+                                        <span class="font-medium"
+                                            >+{{ formatCurrency(bonus) }}</span
+                                        >
                                     </div>
-                                    <div v-if="customPerceptions > 0" class="flex justify-between text-emerald-700">
+                                    <div
+                                        v-if="customPerceptions > 0"
+                                        class="flex justify-between text-emerald-700"
+                                    >
                                         <span>Percepción Extra:</span>
-                                        <span class="font-medium">+{{ formatCurrency(customPerceptions) }}</span>
+                                        <span class="font-medium"
+                                            >+{{
+                                                formatCurrency(
+                                                    customPerceptions,
+                                                )
+                                            }}</span
+                                        >
                                     </div>
-                                    <div class="flex justify-between border-t border-slate-200 pt-1 font-semibold text-emerald-800">
+                                    <div
+                                        class="flex justify-between border-t border-slate-200 pt-1 font-semibold text-emerald-800"
+                                    >
                                         <span>Total Percepciones:</span>
-                                        <span>{{ formatCurrency(previewRow.perceptions) }}</span>
+                                        <span>{{
+                                            formatCurrency(
+                                                previewRow.perceptions,
+                                            )
+                                        }}</span>
                                     </div>
 
                                     <div class="flex justify-between pt-1">
                                         <span>Retención ISR estimada:</span>
-                                        <span class="text-rose-600">-{{ formatCurrency(previewRow.isr ?? previewRow.concepts?.isr ?? 0) }}</span>
+                                        <span class="text-rose-600"
+                                            >-{{
+                                                formatCurrency(
+                                                    previewRow.isr ??
+                                                        previewRow.concepts
+                                                            ?.isr ??
+                                                        0,
+                                                )
+                                            }}</span
+                                        >
                                     </div>
                                     <div class="flex justify-between">
                                         <span>Aportación IMSS estimada:</span>
-                                        <span class="text-rose-600">-{{ formatCurrency(previewRow.imss ?? previewRow.concepts?.imss ?? 0) }}</span>
+                                        <span class="text-rose-600"
+                                            >-{{
+                                                formatCurrency(
+                                                    previewRow.imss ??
+                                                        previewRow.concepts
+                                                            ?.imss ??
+                                                        0,
+                                                )
+                                            }}</span
+                                        >
                                     </div>
-                                    <div v-if="delays > 0" class="flex justify-between text-rose-600">
-                                        <span>Sanción Retardos ({{ delays }}):</span>
-                                        <span>-{{ formatCurrency(delays * 50) }}</span>
+                                    <div
+                                        v-if="delays > 0"
+                                        class="flex justify-between text-rose-600"
+                                    >
+                                        <span
+                                            >Sanción Retardos ({{
+                                                delays
+                                            }}):</span
+                                        >
+                                        <span
+                                            >-{{
+                                                formatCurrency(delays * 50)
+                                            }}</span
+                                        >
                                     </div>
-                                    <div v-if="absences > 0" class="flex justify-between text-rose-600">
-                                        <span>Descuento Faltas ({{ absences }}):</span>
-                                        <span>-{{ formatCurrency(previewRow.concepts?.absencesPenalty ?? 0) }}</span>
+                                    <div
+                                        v-if="absences > 0"
+                                        class="flex justify-between text-rose-600"
+                                    >
+                                        <span
+                                            >Descuento Faltas ({{
+                                                absences
+                                            }}):</span
+                                        >
+                                        <span
+                                            >-{{
+                                                formatCurrency(
+                                                    previewRow.concepts
+                                                        ?.absencesPenalty ?? 0,
+                                                )
+                                            }}</span
+                                        >
                                     </div>
-                                    <div v-if="customDeductions > 0" class="flex justify-between text-rose-600">
+                                    <div
+                                        v-if="customDeductions > 0"
+                                        class="flex justify-between text-rose-600"
+                                    >
                                         <span>Deducción Extra Manual:</span>
-                                        <span>-{{ formatCurrency(customDeductions) }}</span>
+                                        <span
+                                            >-{{
+                                                formatCurrency(customDeductions)
+                                            }}</span
+                                        >
                                     </div>
-                                    <div class="flex justify-between border-t border-slate-200 pt-1 font-semibold text-rose-800">
+                                    <div
+                                        class="flex justify-between border-t border-slate-200 pt-1 font-semibold text-rose-800"
+                                    >
                                         <span>Total Deducciones:</span>
-                                        <span>{{ formatCurrency(previewRow.deductions) }}</span>
+                                        <span>{{
+                                            formatCurrency(
+                                                previewRow.deductions,
+                                            )
+                                        }}</span>
                                     </div>
 
-                                    <div class="flex justify-between border-t-2 border-slate-300 pt-2 text-sm font-bold text-slate-900">
+                                    <div
+                                        class="flex justify-between border-t-2 border-slate-300 pt-2 text-sm font-bold text-slate-900"
+                                    >
                                         <span>Neto a Pagar:</span>
-                                        <span class="text-[#0a161e]">{{ formatCurrency(previewRow.net) }}</span>
+                                        <span class="text-[#0a161e]">{{
+                                            formatCurrency(previewRow.net)
+                                        }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -387,7 +547,7 @@ const handleSave = (): void => {
                                 </button>
                                 <button
                                     type="button"
-                                    class="inline-flex items-center gap-1.5 rounded-lg bg-[#23c6c8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1eb0b2] focus:outline-none focus:ring-2 focus:ring-[#23c6c8]/40"
+                                    class="inline-flex items-center gap-1.5 rounded-lg bg-[#23c6c8] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1eb0b2] focus:ring-2 focus:ring-[#23c6c8]/40 focus:outline-none"
                                     @click="handleSave"
                                 >
                                     <CheckCircle2 class="size-3.5" />

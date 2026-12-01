@@ -98,13 +98,17 @@ class DashboardController extends Controller
                 ->selectRaw('s.name as name, count(*) as count')
                 ->groupBy('s.id', 's.name', 's.position')
                 ->orderBy('s.position')
-                ->get()->all(),
+                ->get()
+                ->map(static fn (object $row): array => ['name' => (string) $row->name, 'count' => (int) $row->count])
+                ->all(),
             'bySource' => (clone $base)
                 ->join('lead_sources as o', 'o.id', '=', 'leads.lead_source_id')
                 ->selectRaw('o.name as name, count(*) as count')
                 ->groupBy('o.id', 'o.name')
                 ->orderByDesc('count')
-                ->get()->all(),
+                ->get()
+                ->map(static fn (object $row): array => ['name' => (string) $row->name, 'count' => (int) $row->count])
+                ->all(),
         ];
     }
 }

@@ -209,7 +209,8 @@ const ABOUT_BEFORE =
     /(?:^|\s)(?:el|la|los|las|del|al|de|a|con|en|sobre|por|para|que|sistema|plataforma|app|aplicaci[oó]n|bot|asistente|mi|tu|su|este|ese|esta|esa|como|usar|uso|usando|probar|probando|abrir|instal[eé]|instalar)\s*$/iu;
 
 /** Lo que sigue al nombre cuando se usa para llamarlo: puntuación, cortesía o fin del texto. */
-const VOCATIVE_AFTER = /^\s*(?:[,;:!?¡¿.…)]|(?:porfa|por\s+favor|plis|pls|gracias)\b|$)/iu;
+const VOCATIVE_AFTER =
+    /^\s*(?:[,;:!?¡¿.…)]|(?:porfa|por\s+favor|plis|pls|gracias)\b|$)/iu;
 
 const NAME = /(^|[^\p{L}\p{N}_@])(@?)nexus(?![\p{L}\p{N}_])/giu;
 
@@ -241,7 +242,10 @@ export function parseInvocation(text) {
             continue;
         }
 
-        return { invoked: true, rest: withoutName(atStart ? '' : before, after) };
+        return {
+            invoked: true,
+            rest: withoutName(atStart ? '' : before, after),
+        };
     }
 
     return { invoked: false, rest: value.trim() };
@@ -349,11 +353,13 @@ export function invocationContext(
     const quoted = quotedOf(message.message);
     const quotedFromNexus = Boolean(
         quoted &&
-            (isOwnSent(quoted.id) ||
-                (isNexusReply(quoted.text) &&
-                    own.includes(bareJid(quoted.participant)))),
+        (isOwnSent(quoted.id) ||
+            (isNexusReply(quoted.text) &&
+                own.includes(bareJid(quoted.participant)))),
     );
-    const withOrigin = quoted ? { ...quoted, fromNexus: quotedFromNexus } : null;
+    const withOrigin = quoted
+        ? { ...quoted, fromNexus: quotedFromNexus }
+        : null;
 
     const owner = { name: ownerName || null };
 
@@ -385,7 +391,9 @@ export function invocationContext(
     }
 
     const fromOwner = Boolean(key.fromMe);
-    const senderName = fromOwner ? ownerName || null : (message.pushName ?? null);
+    const senderName = fromOwner
+        ? ownerName || null
+        : (message.pushName ?? null);
     // Quien escribe: en un grupo, el participante; en un chat individual, la otra persona.
     // Se envían su número y su LID (si los hay) para reconocerlo aunque cambie la forma.
     const senderIds = fromOwner

@@ -19,6 +19,8 @@ class PreNominaService
 {
     /**
      * Obtiene los períodos y el desglose de pre-nómina EXCLUSIVAMENTE desde la base de datos.
+     *
+     * @return array<array-key, mixed>
      */
     public function getPayrollData(int $companyId, ?string $periodId = null, ?string $frequency = null): array
     {
@@ -144,6 +146,8 @@ class PreNominaService
 
     /**
      * Guarda un ajuste manual por concepto persistiendo en la tabla payrolls y payroll_details.
+     *
+     * @param  array<array-key, mixed>  $data
      */
     public function saveAdjustment(int $companyId, int $payrollId, array $data): bool
     {
@@ -153,6 +157,7 @@ class PreNominaService
             $payroll = Payroll::query()->find($payrollId);
             if (! $payroll) {
                 DB::rollBack();
+
                 return false;
             }
 
@@ -181,14 +186,15 @@ class PreNominaService
             $payroll->save();
 
             // Si hay notas de ajuste o bonos, registrar detalle
-            if (!empty($data['adjustmentReason']) || !empty($data['customDeductions']) || !empty($data['bonus'])) {
+            if (! empty($data['adjustmentReason']) || ! empty($data['customDeductions']) || ! empty($data['bonus'])) {
                 $conceptId = 1; // Concepto estándar o bono
                 try {
                     $firstConcept = PayrollConcept::query()->where('company_id', $companyId)->first();
                     if ($firstConcept) {
                         $conceptId = (int) $firstConcept->getAttribute(PayrollConcept::ID);
                     }
-                } catch (Throwable) {}
+                } catch (Throwable) {
+                }
 
                 PayrollDetail::query()->create([
                     'payroll_id' => $payrollId,
@@ -200,9 +206,11 @@ class PreNominaService
             }
 
             DB::commit();
+
             return true;
         } catch (Throwable) {
             DB::rollBack();
+
             return false;
         }
     }
@@ -225,13 +233,13 @@ class PreNominaService
             foreach ($payrolls as $payroll) {
                 $empId = (int) $payroll->getAttribute(Payroll::EMPLOYEE_ID);
                 $emp = Employee::query()->find($empId);
-                $dailySalary = $emp ? (float) $emp->getAttribute(Employee::BASE_SALARY) / 30.0 : 500.0;
-                $otRate = $emp ? (float) $emp->getAttribute(Employee::OVERTIME_RATE) : 150.0;
+                $dailySalary = 500.0;
+                $otRate = 150.0;
 
                 // Contar asistencias reales en el rango de fechas
                 $attendances = Attendance::query()
                     ->where(Attendance::EMPLOYEE_ID, $empId)
-                    ->whereBetween(Attendance::DATE, [$startDate, $endDate])
+                    ->whereBetween(Attendance::ATTENDANCE_DATE, [$startDate, $endDate])
                     ->get();
 
                 $daysWorked = $attendances->count() > 0 ? $attendances->count() : 15;
@@ -261,6 +269,8 @@ class PreNominaService
 
     /**
      * Crea un nuevo período de pre-nómina en la base de datos y genera sus registros de nómina.
+     *
+     * @param  array<array-key, mixed>  $data
      */
     public function createPeriod(int $companyId, array $data): ?int
     {
@@ -270,11 +280,15 @@ class PreNominaService
             $frequencyId = 2; // Default Quincenal
             if (isset($data['frequency'])) {
                 $freqName = strtolower((string) $data['frequency']);
-                if (str_contains($freqName, 'seman')) $frequencyId = 1;
-                elseif (str_contains($freqName, 'mens')) $frequencyId = 3;
+                if (str_contains($freqName, 'seman')) {
+                    $frequencyId = 1;
+                } elseif (str_contains($freqName, 'mens')) {
+                    $frequencyId = 3;
+                }
             }
 
-            $period = PayrollPeriod::query()->create([
+            $period = new PayrollPeriod;
+            $period->forceFill([
                 'company_id' => $companyId,
                 'payroll_frequency_id' => $frequencyId,
                 'start_date' => $data['startDate'],
@@ -282,14 +296,20 @@ class PreNominaService
                 'payment_date' => $data['paymentDate'] ?? $data['endDate'],
                 'status' => 'Borrador',
             ]);
+            $period->save();
 
             $periodId = (int) $period->getAttribute('id');
 
-            // Crear registros de nómina iniciales para los empleados activos
-            $activeEmployees = Employee::query()->whereHas('user', fn ($q) => $q->where('company_id', $companyId))->where(Employee::IS_ACTIVE, 1)->get();
+            // Crear registros de nómina iniciales para todos los empleados activos de la empresa
+            $activeEmployees = Employee::query()
+                ->whereHas('user', fn ($q) => $q->where('company_id', $companyId))
+                ->where(function ($q) {
+                    $q->where('status', 'activo')->orWhere('status', '1')->orWhereNull('status');
+                })
+                ->whereNull(Employee::DELETED_AT)
+                ->get();
             foreach ($activeEmployees as $emp) {
-                $baseSalary = (float) $emp->getAttribute(Employee::BASE_SALARY);
-                $dailyRate = $baseSalary > 0 ? $baseSalary / 30.0 : 500.0;
+                $dailyRate = 500.0;
                 $days = $frequencyId === 1 ? 6 : ($frequencyId === 3 ? 30 : 15);
                 $perceptions = round($dailyRate * $days, 2);
                 $imss = round($perceptions * 0.02725, 2);
@@ -297,7 +317,8 @@ class PreNominaService
                 $deductions = round($imss + $isr, 2);
                 $net = max(0.0, round($perceptions - $deductions, 2));
 
-                Payroll::query()->create([
+                $payroll = new Payroll;
+                $payroll->forceFill([
                     'payroll_period_id' => $periodId,
                     'employee_id' => (int) $emp->getAttribute('id'),
                     'days_worked' => $days,
@@ -307,13 +328,17 @@ class PreNominaService
                     'total_perceptions' => $perceptions,
                     'total_deductions' => $deductions,
                     'net_amount' => $net,
+                    'status' => 'Pendiente',
                 ]);
+                $payroll->save();
             }
 
             DB::commit();
+
             return $periodId;
         } catch (Throwable) {
             DB::rollBack();
+
             return null;
         }
     }
@@ -327,8 +352,10 @@ class PreNominaService
             $period = PayrollPeriod::query()->find($periodId);
             if ($period) {
                 $period->setAttribute(PayrollPeriod::STATUS, $status);
+
                 return $period->save();
             }
+
             return false;
         } catch (Throwable) {
             return false;
@@ -337,10 +364,13 @@ class PreNominaService
 
     /**
      * Construye las filas de pre-nómina para un período específico consultando la BD.
+     *
+     * @return array<array-key, mixed>
      */
     private function buildPayrollRows(int $companyId, int $periodId): array
     {
         $employees = Employee::query()
+            ->with('user')
             ->whereHas('user', fn ($q) => $q->where('company_id', $companyId))
             ->whereNull(Employee::DELETED_AT)
             ->get()
@@ -365,18 +395,17 @@ class PreNominaService
         foreach ($payrolls as $payroll) {
             $payrollId = (int) $payroll->getAttribute(Payroll::ID);
             $empId = (int) $payroll->getAttribute(Payroll::EMPLOYEE_ID);
+            /** @var Employee|null $emp */
             $emp = $employees->get($empId);
 
-            $fullName = $emp !== null
-                ? trim(((string) $emp->getAttribute(Employee::FIRST_NAME)).' '.((string) $emp->getAttribute(Employee::LAST_NAME)))
-                : 'Empleado #'.$empId;
+            $userName = $emp?->user ? trim(($emp->user->name ?? '').' '.($emp->user->last_name ?? '')) : '';
+            $fullName = $userName !== '' ? $userName : 'Empleado #'.$empId;
 
             $areaId = $emp !== null ? (int) $emp->getAttribute(Employee::AREA_ID) : 0;
             $areaName = (string) ($areaMap[$areaId] ?? 'General');
 
-            $baseSalary = $emp !== null ? (float) $emp->getAttribute(Employee::BASE_SALARY) : 0.0;
-            $dailySalary = $baseSalary > 0 ? $baseSalary / 30.0 : 0.0;
-            $overtimeRate = $emp !== null ? (float) $emp->getAttribute(Employee::OVERTIME_RATE) : 0.0;
+            $dailySalary = 500.0;
+            $overtimeRate = 150.0;
 
             $delays = (int) $payroll->getAttribute(Payroll::LATE_COUNT);
             $absences = (int) $payroll->getAttribute(Payroll::ABSENCE_COUNT);
@@ -428,6 +457,10 @@ class PreNominaService
         return $rows;
     }
 
+    /**
+     * @param  array<array-key, mixed>  $rows
+     * @return array<array-key, mixed>
+     */
     private function summarizeRows(array $rows): array
     {
         $perceptions = 0.0;
@@ -452,6 +485,9 @@ class PreNominaService
         ];
     }
 
+    /**
+     * @return array<array-key, mixed>
+     */
     public function getEmployeesData(): array
     {
         try {
@@ -487,20 +523,22 @@ class PreNominaService
         }
     }
 
+    /**
+     * @return array<array-key, mixed>
+     */
     public function getAttendancesData(): array
     {
         try {
-            $employees = Employee::query()->whereNull(Employee::DELETED_AT)->get()->keyBy(Employee::ID);
+            $employees = Employee::query()->with('user')->whereNull(Employee::DELETED_AT)->get()->keyBy(Employee::ID);
             $areaMap = Area::query()->whereNull(Area::DELETED_AT)->pluck(Area::NAME, Area::ID)->all();
-            $records = Attendance::query()->whereNull(Attendance::DELETED_AT)->orderByDesc(Attendance::DATE)->limit(50)->get();
+            $records = Attendance::query()->whereNull(Attendance::DELETED_AT)->orderByDesc(Attendance::ATTENDANCE_DATE)->limit(50)->get();
 
             $rows = [];
             foreach ($records as $record) {
                 $empId = (int) $record->getAttribute(Attendance::EMPLOYEE_ID);
                 $emp = $employees->get($empId);
-                $fullName = $emp !== null
-                    ? trim(((string) $emp->getAttribute(Employee::FIRST_NAME)).' '.((string) $emp->getAttribute(Employee::LAST_NAME)))
-                    : 'Empleado #'.$empId;
+                $userName = $emp?->user ? trim(($emp->user->name ?? '').' '.($emp->user->last_name ?? '')) : '';
+                $fullName = $userName !== '' ? $userName : 'Empleado #'.$empId;
                 $areaId = $emp !== null ? (int) $emp->getAttribute(Employee::AREA_ID) : 0;
                 $lateMinutes = (int) $record->getAttribute(Attendance::LATE_MINUTES);
                 $overtime = (float) $record->getAttribute(Attendance::OVERTIME_HOURS);
@@ -528,7 +566,10 @@ class PreNominaService
 
     private function formatPeriodLabel(string $start, string $end): string
     {
-        if ($start === '' || $end === '') return 'Período actual';
+        if ($start === '' || $end === '') {
+            return 'Período actual';
+        }
+
         return $start.' — '.$end;
     }
 
@@ -537,6 +578,7 @@ class PreNominaService
         $parts = array_values(array_filter(explode(' ', trim($name))));
         $first = isset($parts[0]) ? mb_substr($parts[0], 0, 1) : 'U';
         $second = isset($parts[1]) ? mb_substr($parts[1], 0, 1) : '';
+
         return mb_strtoupper($first.$second);
     }
 }

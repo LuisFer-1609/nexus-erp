@@ -66,7 +66,13 @@ export function createMessageHandler({
     /**
      * @param {any} ctx  Dónde y quién: { chat: {type, id, name}, sender: {name, is_owner}, text, quoted }.
      */
-    return async function handleMessage(id, session, socket, message, ctx = selfContext(message)) {
+    return async function handleMessage(
+        id,
+        session,
+        socket,
+        message,
+        ctx = selfContext(message),
+    ) {
         const chat = message.key.remoteJid;
         const isSelf = ctx.chat.type === 'self';
         const text = String(ctx.text ?? '').trim();
@@ -155,14 +161,19 @@ export function createMessageHandler({
                     owner: ctx.owner ?? { name: null },
                     mentions: ctx.mentions ?? [],
                     quoted: quotedText
-                        ? { text: quotedText, from_nexus: Boolean(ctx.quoted?.fromNexus) }
+                        ? {
+                              text: quotedText,
+                              from_nexus: Boolean(ctx.quoted?.fromNexus),
+                          }
                         : null,
                 },
                 replyTimeoutMs,
             );
 
             if (answer?.settings && session.settings) {
-                session.settings.invocation = Boolean(answer.settings.invocation_enabled);
+                session.settings.invocation = Boolean(
+                    answer.settings.invocation_enabled,
+                );
             }
 
             if (answer?.reply) {

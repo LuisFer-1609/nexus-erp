@@ -92,7 +92,7 @@ final class ChartRenderer
 
             // Degradado vertical cian: de más claro arriba a más intenso abajo.
             for ($y = 0; $y < $height; $y++) {
-                $t = $height > 0 ? $y / $height : 0;
+                $t = $y / $height;
                 $rgb = [
                     (int) round(125 + (19 - 125) * $t),
                     (int) round(211 + (155 - 211) * $t),
@@ -325,7 +325,10 @@ final class ChartRenderer
     /** @param  array{0: int, 1: int, 2: int}|list<int>  $rgb */
     private function color(\GdImage $image, array $rgb, int $alpha = 0): int
     {
-        return imagecolorallocatealpha($image, $rgb[0], $rgb[1], $rgb[2], $alpha);
+        $channel = static fn (int $value): int => max(0, min(255, $value));
+        $color = imagecolorallocatealpha($image, $channel($rgb[0]), $channel($rgb[1]), $channel($rgb[2]), max(0, min(127, $alpha)));
+
+        return $color === false ? 0 : $color;
     }
 
     private function font(bool $bold = false): string
@@ -337,7 +340,7 @@ final class ChartRenderer
     private function text(\GdImage $image, int $size, int $x, int $y, array $rgb, string $font, string $text, float $angle = 0, string $align = 'left'): void
     {
         if ($align === 'right') {
-            $box = imagettfbbox($size, 0, $font, $text);
+            $box = imagettfbbox($size, 0, $font, $text) ?: array_fill(0, 8, 0);
             $x -= (int) abs($box[2] - $box[0]);
         }
 
@@ -347,7 +350,7 @@ final class ChartRenderer
     /** @param  array{0: int, 1: int, 2: int}|list<int>  $rgb */
     private function centeredText(\GdImage $image, int $size, float $cx, float $y, array $rgb, string $font, string $text): void
     {
-        $box = imagettfbbox($size, 0, $font, $text);
+        $box = imagettfbbox($size, 0, $font, $text) ?: array_fill(0, 8, 0);
         $width = abs($box[2] - $box[0]);
         $this->text($image, $size, (int) round($cx - $width / 2), (int) round($y), $rgb, $font, $text);
     }
